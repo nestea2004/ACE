@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <NoWarn>0436;1073;8509;1998;$(NoWarn)</NoWarn>
+    <PlatformTarget>x64</PlatformTarget>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <!-- Reference assemblies leave out the private members that the publicizer opens. -->
+    <CompileUsingReferenceAssemblies>false</CompileUsingReferenceAssemblies>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="ACEmulator.ACE.Shared" Version="1.0.9" />
+    <PackageReference Include="Krafs.Publicizer" Version="2.2.1" PrivateAssets="all" />
+    <PackageReference Include="Lib.Harmony" Version="2.4.3" ExcludeAssets="runtime" />
+    <Publicize Include="ACE.Server" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(ServerBin)' != ''">
+    <Reference Include="ACE.Database" HintPath="$(ServerBin)/ACE.Database.dll" />
+    <Reference Include="Microsoft.EntityFrameworkCore" HintPath="$(ServerBin)/Microsoft.EntityFrameworkCore.dll" />
+  </ItemGroup>
+  <!-- -p:ModsPath=/path/to/mods puts a ready Bank folder there; otherwise it is beside the build output. -->
+  <Target Name="StageMod" AfterTargets="Build">
+    <PropertyGroup>
+      <ModFolder Condition="'$(ModsPath)' != ''">$(ModsPath)/Bank</ModFolder>
+      <ModFolder Condition="'$(ModsPath)' == ''">$(TargetDir)Bank</ModFolder>
+    </PropertyGroup>
+    <Copy SourceFiles="$(TargetPath);$(TargetDir)ACE.Shared.dll;$(MSBuildProjectDirectory)/Meta.json" DestinationFolder="$(ModFolder)" />
+    <Message Importance="high" Text="Bank is in $(ModFolder)" />
+  </Target>
+</Project>

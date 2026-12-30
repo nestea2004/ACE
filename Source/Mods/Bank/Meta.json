@@ -1,0 +1,9 @@
+{
+  "Name": "Bank",
+  "Author": "aquafir",
+  "Description": "Banks pyreals, luminance and chosen items. Commands: /cash, /lum, /bank, /ddt.",
+  "Version": "1.1",
+  "Enabled": true,
+  "HotReload": false,
+  "RegisterCommands": true
+}
