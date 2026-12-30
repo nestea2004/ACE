@@ -72,7 +72,7 @@ public class Vendors
         uint used = (uint)Math.Clamp(banked, 0, amount);
         if (used == 0) return true;
         if (pyreals) __instance.IncCash(-(long)used);
-        else __instance.IncBanked(item.Prop, -(long)used);
+        else __instance.IncItem(item, -(long)used);
         __instance.SendMessage($"Used {used:N0} {(pyreals ? "pyreals" : item.Name)} from bank of the {amount:N0} needed. {banked - used:N0} remaining.");
         amount -= used;
         if (amount > 0) return true;

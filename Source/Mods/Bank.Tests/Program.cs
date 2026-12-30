@@ -122,7 +122,10 @@ Player Someone(int pyreals, long cash, int tokens = 0, long bankedTokens = 0)
     p.UpdateCoinValue();
     return p;
 }
-long Cash(Player p) => p.GetProperty((PropertyInt64)CashProp) ?? 0;
+const long Mmd = 250_000;
+long Loose(Player p) => p.GetProperty((PropertyInt64)CashProp) ?? 0;
+long Notes(Player p) => p.GetProperty((PropertyInt64)40000) ?? 0;
+long Cash(Player p) => Notes(p) * Mmd + Loose(p);
 long Tokens(Player p) => p.GetProperty((PropertyInt64)TokenProp) ?? 0;
 int Held(Player p, uint wcid) => p.Inventory.Values.Where(x => x.WeenieClassId == wcid).Sum(x => x.StackSize ?? 1);
 bool Buy(Player p, uint price, uint? currency = null, int times = 1)
@@ -159,10 +162,23 @@ var d = Someone(1001, 9_000_000);
 Check("lost on death: half of what is held", 500, d.GetNumCoinsDropped()); Check("  bank untouched", 9_000_000, Cash(d));
 Check("  capped at the setting", 100_000, Someone(1_000_000, 0).GetNumCoinsDropped());
 
+Player Rich(int pyreals, long cash, long notes)
+{
+    var p = Someone(pyreals, cash);
+    p.SetProperty((PropertyInt64)40000, notes);
+    p.UpdateCoinValue();
+    return p;
+}
+var rich = Rich(0, 106_939, 250);
+Check("250 MMD and 106,939 banked: vendors see all of it", 62_606_939, rich.CoinValue);
+Check("  a 200,000 purchase", true, Buy(rich, 200_000)); Check("  breaks one MMD", "249 and 156939", $"{Notes(rich)} and {Loose(rich)}");
+Check("  all but one pyreal", true, Buy(rich, 62_406_938)); Check("  leaves it", "0 and 1", $"{Notes(rich)} and {Loose(rich)}");
+Check("  nothing more", false, Buy(rich, 2));
+
 var said = new List<string>();
 Stubs.Said = said;
 var player_send = AccessTools.GetDeclaredMethods(typeof(Player)).Where(m => m.Name == "SendMessage");
-foreach (var m in player_send) stub.Patch(m, new HarmonyMethod(typeof(Stubs), nameof(Stubs.Hear)));
+foreach (var send in player_send) stub.Patch(send, new HarmonyMethod(typeof(Stubs), nameof(Stubs.Hear)));
 stub.Patch(AccessTools.Method(typeof(Player), "TryRemoveFromInventoryWithNetworking", [typeof(ObjectGuid), typeof(WorldObject).MakeByRefType(), typeof(Player.RemoveFromInventoryAction)]), new HarmonyMethod(typeof(Stubs), nameof(Stubs.Remove)));
 stub.Patch(AccessTools.Method(typeof(WorldObject), "Destroy"), new HarmonyMethod(typeof(Stubs), nameof(Stubs.Skip)));
 void Say(Player p, string line)
@@ -172,7 +188,7 @@ void Say(Player p, string line)
     Console.WriteLine($"      /b {line}: {string.Join(" | ", said).Replace("\n", " / ")}");
 }
 var s = Someone(700, 300, tokens: 12, bankedTokens: 5);
-Say(s, "list"); Check("/b list says pyreals and tokens", true, said.Any(x => x.Contains("300 pyreals") && x.Contains("5 banked, 12 held")));
+Say(s, "list"); Check("/b list says pyreals and tokens", true, said.Any(x => x.Contains("300 pyreals in all") && x.Contains("5 banked, 12 held")));
 Say(s, "d a'nekshay token 2"); Check("/b d with an amount", "7 banked, 10 held", $"{Tokens(s)} banked, {Held(s, Token)} held"); Check("  pyreals left alone", 700, Held(s, Pyreal));
 Say(s, "d a'nek"); Check("/b d item: all of it", "17 banked, 0 held", $"{Tokens(s)} banked, {Held(s, Token)} held");
 Say(s, "d sword"); Check("/b d something else: nothing moves", 17, Tokens(s));
@@ -183,6 +199,13 @@ long Lum(Player p) => p.GetProperty((PropertyInt64)39998) ?? 0;
 Say(s, "d"); Check("  luminance too", "1500 banked, 0 left", $"{Lum(s)} banked, {s.AvailableLuminance ?? 0} left"); Check("/b d: everything", "1000 cash, 17 tokens, 0 and 0 held", $"{Cash(s)} cash, {Tokens(s)} tokens, {Held(s, Pyreal)} and {Held(s, Token)} held");
 Say(s, "d"); Check("/b d again: nothing twice", "1000 cash, 17 tokens", $"{Cash(s)} cash, {Tokens(s)} tokens");
 Say(s, "w lum"); Check("/b w lum", "0 banked, 1500 held", $"{Lum(s)} banked, {s.AvailableLuminance} held");
+s = Rich(600_000, 106_939, 250);
+Say(s, "list"); Check("/b list: pyreals left over beside the MMDs", true, said.Any(x => x.Contains("MMD: 250 banked (106,939P), 0 held")));
+Say(s, "d"); Check("/b d: pyreals become MMDs", "252 and 206939, 63206939 at vendors", $"{Notes(s)} and {Loose(s)}, {s.CoinValue} at vendors");
+s = Rich(0, 249_999, 0); s.Inventory.Clear(); var one = Make<GenericObject>(Pyreal); one.SetProperty(PropertyInt.StackSize, 1); one.SetProperty(PropertyInt.Value, 1); s.Inventory[one.Guid] = one;
+Say(s, "d"); Check("  exactly enough", "1 and 0", $"{Notes(s)} and {Loose(s)}");
+s = Rich(0, 1_000_000, 2);
+Say(s, "list"); Check("/b list turns older pyreals into MMDs", "6 and 0", $"{Notes(s)} and {Loose(s)}");
 s = Someone(0, 0);
 void Key(uint wcid, int uses) { var k = Make<Key>(wcid); k.Structure = (ushort)uses; s.Inventory[k.Guid] = k; }
 string InPack(uint wcid) => string.Join(",", s.Inventory.Values.Where(x => x.WeenieClassId == wcid).Select(x => x.Structure).OrderDescending());
@@ -198,6 +221,16 @@ Say(s, "w durable 5"); Check("/b w more than there are: the last has the rest", 
 Say(s, "w durable"); Check("/b w with none: nothing", "10,10,3", InPack(Durable));
 Say(s, "w aged *"); Check("/b w aged *", "1,1; 0 left", $"{InPack(Aged)}; {Banked(40009)} left");
 Say(s, "d durable 1"); Check("/b d one key", 2, Held(s, Durable));
+s = Rich(0, 5, 3);
+Kind(20630, WeenieType.Stackable, "MMD", 100, 250000); Kind(2624, WeenieType.Stackable, "L", 100, 5000);
+Stubs.Make = wcid => { var o = Make<Stackable>(wcid); o.SetProperty(PropertyInt.StackSize, 1); return o; };
+stub.Patch(AccessTools.Method(AccessTools.TypeByName("ACE.Server.Command.Handlers.AdminCommands"), "GetWeenieForCreate"), new HarmonyMethod(typeof(Stubs), nameof(Stubs.Find)));
+stub.Patch(AccessTools.Method(AccessTools.TypeByName("ACE.Server.Command.Handlers.AdminCommands"), "CreateObjectForCommand"), new HarmonyMethod(typeof(Stubs), nameof(Stubs.CreateFor)));
+stub.Patch(AccessTools.Method(typeof(Container), "GetFreeInventorySlots"), new HarmonyMethod(typeof(Stubs), nameof(Stubs.Plenty)));
+Say(s, "w mmd 2"); Check("/b w mmd 2", "1 and 5, 2 held, 250005 at vendors", $"{Notes(s)} and {Loose(s)}, {Held(s, 20630)} held, {s.CoinValue} at vendors");
+Say(s, "w l 2"); Check("/b w a smaller note breaks an MMD", "0 and 240005, 2 held", $"{Notes(s)} and {Loose(s)}, {Held(s, 2624)} held");
+Say(s, "w mmd"); Check("/b w mmd without enough: nothing", "0 and 240005", $"{Notes(s)} and {Loose(s)}");
+s = Someone(0, 0); s.SetProperty((PropertyInt64)40008, 3);
 Stubs.Pack = false; long before = Banked(40008);
 Say(s, "w durable"); Check("/b w with a full pack: the bank keeps it", before, Banked(40008));
 
@@ -230,6 +263,8 @@ static class Stubs
     }
     public static bool? Pack; // true: goods go in the pack; false: it is full
     public static Func<uint, WorldObject> Make;
+    public static bool Find(string weenieDesc, ref Weenie __result) { __result = DatabaseManager.World.GetCachedWeenie(uint.Parse(weenieDesc)); return false; }
+    public static bool CreateFor(Weenie weenie, ref WorldObject __result) { __result = Make(weenie.WeenieClassId); return false; }
     public static bool Create(uint weenieClassId, ref WorldObject __result) { __result = Make(weenieClassId); return false; }
     public static bool Consume(Player __instance, WorldObject item, int amount, ref bool __result)
     {

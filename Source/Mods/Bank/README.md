@@ -2,6 +2,7 @@
 
 Players keep pyreals, luminance and chosen items on the character: `/cash`, `/lum`, `/bank` and `/ddt` (direct deposit),
 or for short `/b list`, `/b d [item [amount]]` and `/b w <item> [amount]`.
+Banked pyreals are kept as MMDs as far as they go, and broken again to pay (`CashNote` in the settings).
 Keys with a number of uses (`Keys` in the settings) are banked by the uses they have left.
 Vendors take what is banked first. Settings are in `Settings.json`, made on the first start.
 

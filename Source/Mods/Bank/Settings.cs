@@ -36,6 +36,11 @@ public class Settings
 
     public int LuminanceProperty { get; set; } = 39998;
     public int CashProperty { get; set; } = 39999;
+    /// <summary>
+    /// Banked pyreals become banked notes of this WCID (MMD) as soon as there are enough, and are broken again to pay.
+    /// It must be in both Items and Currencies. 0: pyreals stay pyreals, and banked notes aren't spent as pyreals.
+    /// </summary>
+    public uint CashNote { get; set; } = 20630;
 
     public List<CurrencyItem> Currencies { get; set; } = new()
     {

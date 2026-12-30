@@ -142,12 +142,16 @@ public class PatchClass(BasicMod mod, string settingsName = "Settings.json") : B
         switch (verb)
         {
             case "list" or "l":
-                var sb = new StringBuilder($"\nBanked: {player.GetCash():N0} pyreals, {player.GetBanked(Settings.LuminanceProperty):N0} luminance");
+                player.IncCash(0); // what was banked before notes were made of it
+                var sb = new StringBuilder($"\nBanked: {player.GetCash():N0} pyreals in all, {player.GetBanked(Settings.LuminanceProperty):N0} luminance");
                 foreach (var item in Settings.Items)
                 {
                     long banked = player.GetBanked(item.Prop);
                     int held = player.GetNumInventoryItemsOfWCID(item.Id);
-                    if (banked != 0 || held != 0) sb.Append($"\n{item.Name}: {banked:N0} banked, {held:N0} held");
+                    // The pyreals left over go beside the notes the rest is in.
+                    long loose = player.IsCashNote(item) ? player.GetBanked(Settings.CashProperty) : 0;
+                    if (banked != 0 || held != 0 || loose != 0)
+                        sb.Append($"\n{item.Name}: {banked:N0} banked{(loose == 0 ? "" : $" ({loose:N0}P)")}, {held:N0} held");
                 }
                 foreach (var key in Settings.Keys)
                     if (player.GetBanked(key.Prop) != 0 || player.GetNumInventoryItemsOfWCID(key.Id) != 0)
@@ -257,7 +261,7 @@ public class PatchClass(BasicMod mod, string settingsName = "Settings.json") : B
         switch (verb)
         {
             case Transaction.List:
-                player.SendMessage($"You have {player.GetBanked(Settings.CashProperty):N0}.\nCurrencies: {Currencies}");
+                player.SendMessage($"You have {player.CashText()}.\nCurrencies: {Currencies}");
                 return;
             //Deposit everything
             case Transaction.Give:
@@ -276,7 +280,7 @@ public class PatchClass(BasicMod mod, string settingsName = "Settings.json") : B
                 }
 
                 player.IncCash(total);
-                player.SendMessage($"Deposited {itemCount} currency items for {total:N0}.  You have {player.GetBanked(Settings.CashProperty):N0}");
+                player.SendMessage($"Deposited {itemCount} currency items for {total:N0}.  You have {player.CashText()}.");
                 return;
 
             case Transaction.Take:
@@ -299,23 +303,23 @@ public class PatchClass(BasicMod mod, string settingsName = "Settings.json") : B
 
                 //Check for overflow?
 
-                long stored = player.GetBanked(Settings.CashProperty);
+                long stored = player.GetCash();
                 if (stored < cost)
                 {
                     //Todo: decide on withdrawing cap?
                     //if(wildcardAmount || Settings.ExcessSetToMax)
 
-                    player.SendMessage($"Insufficient funds: {cost} < {stored}");
+                    player.SendMessage($"That takes {cost:N0} pyreals, and you have {stored:N0} banked.");
                     return;
                 }
 
                 if (player.TryCreateItems($"{currency.Id} {amount}"))
                 {
                     player.IncCash(-cost);
-                    player.SendMessage($"Withdrew {amount} {currency.Name} for {cost:N0}.  You have {player.GetBanked(Settings.CashProperty):N0} remaining.");
+                    player.SendMessage($"Withdrew {amount} {currency.Name} for {cost:N0}.  You now have {player.CashText()}.");
                 }
                 else
-                    player.SendMessage($"Failed to withdraw {amount} {currency.Name} for {cost:N0}.  You have {player.GetBanked(Settings.CashProperty):N0} remaining.");
+                    player.SendMessage($"Failed to withdraw {amount} {currency.Name} for {cost:N0}.  You still have {player.CashText()}.");
 
                 //player.UpdateCoinValue();
                 return;
@@ -337,7 +341,7 @@ public class PatchClass(BasicMod mod, string settingsName = "Settings.json") : B
         //See if you can create items using the /ci approach
         if (player.TryCreateItems($"{item.Id} {amount}"))
         {
-            player.IncBanked(item.Prop, -amount);
+            player.IncItem(item, -amount);
             player.SendMessage($"Withdrew {amount} {item.Name}. {player.GetBanked(item.Prop)} banked, {player.GetNumInventoryItemsOfWCID(item.Id)} held");
         }
     }
@@ -346,7 +350,7 @@ public class PatchClass(BasicMod mod, string settingsName = "Settings.json") : B
     {
         if (player.TryTakeItems(item.Id, amount))
         {
-            player.IncBanked(item.Prop, amount);
+            player.IncItem(item, amount);
             player.SendMessage($"Deposited {amount:N0} {item.Name}. {player.GetBanked(item.Prop)} banked, {player.GetNumInventoryItemsOfWCID(item.Id):N0} held");
             return;
         }
@@ -357,10 +361,48 @@ public class PatchClass(BasicMod mod, string settingsName = "Settings.json") : B
 
 public static class BankExtensions
 {
-    public static long GetCash(this Player player) => player.GetBanked(PatchClass.Settings.CashProperty);
+    /// <summary>The note banked pyreals are kept in, and what one is worth; null when they aren't.</summary>
+    private static (BankItem Item, long Value)? CashNote
+    {
+        get
+        {
+            uint wcid = PatchClass.Settings.CashNote;
+            var item = wcid == 0 ? null : PatchClass.Settings.Items.FirstOrDefault(x => x.Id == wcid);
+            int value = item is null ? 0 : PatchClass.Settings.Currencies.FirstOrDefault(x => x.Id == wcid)?.Value ?? 0;
+            return value > 0 ? (item, value) : null;
+        }
+    }
+
+    /// <summary>All banked pyreals, counting those kept as notes.</summary>
+    public static long GetCash(this Player player) => player.GetBanked(PatchClass.Settings.CashProperty)
+        + (CashNote is { } note ? player.GetBanked(note.Item.Prop) * note.Value : 0);
+
+    public static bool IsCashNote(this Player player, BankItem item) => CashNote?.Item == item;
+
+    /// <summary>"250 MMD (106,939P), 62,606,939 pyreals in all".</summary>
+    public static string CashText(this Player player)
+    {
+        long loose = player.GetBanked(PatchClass.Settings.CashProperty);
+        return CashNote is { } note && player.GetBanked(note.Item.Prop) is not 0 and var notes
+            ? $"{notes:N0} {note.Item.Name} ({loose:N0}P), {player.GetCash():N0} pyreals in all" : $"{loose:N0} pyreals";
+    }
+
+    /// <summary>Adds to an item's count. Notes that count as pyreals change what vendors see.</summary>
+    public static void IncItem(this Player player, BankItem item, long amount)
+    {
+        player.IncBanked(item.Prop, amount);
+        if (player.IsCashNote(item)) player.UpdateCoinValue();
+    }
+
     public static void IncCash(this Player player, long amount)
     {
-        player.IncBanked(PatchClass.Settings.CashProperty, amount);
+        // From the total, so making notes and breaking them never changes what it is worth.
+        if (CashNote is { } note && player.GetCash() + amount is >= 0 and var total)
+        {
+            player.SetProperty((PropertyInt64)note.Item.Prop, total / note.Value);
+            player.SetProperty((PropertyInt64)PatchClass.Settings.CashProperty, total % note.Value);
+        }
+        else player.IncBanked(PatchClass.Settings.CashProperty, amount);
         player.UpdateCoinValue();
     }
 
