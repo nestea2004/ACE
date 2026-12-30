@@ -403,7 +403,10 @@ namespace ACE.Server.Managers
                 player.SaveBiotaToDatabase();
 
             if (onlinePlayer != null)
+            {
+                onlinePlayer.SendVassalsXPGenerated(onlinePlayer.AllegianceNode);
                 onlinePlayer.Session.Network.EnqueueSend(new GameEventAllegianceUpdate(onlinePlayer.Session, onlinePlayer.Allegiance, onlinePlayer.AllegianceNode), new GameEventAllegianceAllegianceUpdateDone(onlinePlayer.Session));
+            }
         }
 
         public static Allegiance FindAllegiance(uint allegianceID)

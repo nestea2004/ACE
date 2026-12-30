@@ -51,6 +51,18 @@ namespace ACE.Server.WorldObjects
             Session.Network.EnqueueSend(new GameMessagePrivateUpdatePropertyInt64(this, PropertyInt64.AllegianceXPGenerated, (long)AllegianceXPGenerated));
         }
 
+        /// <summary>
+        /// Sends the vassals' full totals of XP passed up, where the allegiance panel message has no room for them,
+        /// to a client that asked. Goes just before that message.
+        /// </summary>
+        public void SendVassalsXPGenerated(AllegianceNode node)
+        {
+            if (!WantsAllegianceXPGenerated || node == null) return;
+
+            foreach (var total in node.VassalsXPBeyondPanel())
+                Session.Network.EnqueueSend(total);
+        }
+
         public ulong AllegianceXPReceived
         {
             get => (ulong)(GetProperty(PropertyInt64.AllegianceXPReceived) ?? 0);
@@ -151,6 +163,7 @@ namespace ACE.Server.WorldObjects
             AllegianceOfficerRank = null;
 
             // refresh ui panel
+            SendVassalsXPGenerated(AllegianceNode);
             Session.Network.EnqueueSend(new GameEventAllegianceUpdate(Session, Allegiance, AllegianceNode), new GameEventAllegianceAllegianceUpdateDone(Session));
 
             if (GetCharacterOption(CharacterOption.ListenToAllegianceChat) && Allegiance != null)
@@ -277,6 +290,7 @@ namespace ACE.Server.WorldObjects
             // refresh ui panel
 
             // move this to function below?
+            SendVassalsXPGenerated(AllegianceNode);
             Session.Network.EnqueueSend(new GameEventAllegianceUpdate(Session, Allegiance, AllegianceNode), new GameEventAllegianceAllegianceUpdateDone(Session));
         }
 

@@ -21,5 +21,17 @@ namespace ACE.Server.Network.GameMessages.Messages
             Writer.Write((uint)property);
             Writer.Write(value);
         }
+
+        /// <summary>
+        /// For someone who may be offline, and so has no sequences to number the message with.
+        /// </summary>
+        public GameMessagePublicUpdatePropertyInt64(ObjectGuid guid, PropertyInt64 property, long value)
+            : base(GameMessageOpcode.PublicUpdatePropertyInt64, GameMessageGroup.UIQueue, 21)
+        {
+            Writer.Write((byte)0);
+            Writer.WriteGuid(guid);
+            Writer.Write((uint)property);
+            Writer.Write(value);
+        }
     }
 }

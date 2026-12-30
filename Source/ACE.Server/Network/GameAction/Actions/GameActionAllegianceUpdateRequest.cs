@@ -22,13 +22,15 @@ namespace ACE.Server.Network.GameAction.Actions
             var allegiance = player != null ? player.Allegiance : null;
             var allegianceNode = player != null ? player.AllegianceNode : null;
 
+            player?.SendVassalsXPGenerated(allegianceNode);
+
             var allegianceUpdate = new GameEventAllegianceUpdate(session, allegiance, allegianceNode);
 
             session.Network.EnqueueSend(allegianceUpdate, new GameEventAllegianceAllegianceUpdateDone(session));
         }
 
         /// <summary>
-        /// An optional trailer, "XP64", asks for the 64-bit total of XP passed up. The original client
+        /// An optional trailer, "XP64", asks for the 64-bit totals of XP passed up, the player's and their vassals'. The original client
         /// doesn't send it, and servers that don't know it ignore it.
         /// </summary>
         internal static bool WantsFullTotal(System.IO.BinaryReader reader) =>

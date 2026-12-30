@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using ACE.Entity;
+using ACE.Entity.Enum.Properties;
 using ACE.Server.Managers;
+using ACE.Server.Network.GameMessages.Messages;
 using ACE.Server.WorldObjects;
 
 namespace ACE.Server.Entity
@@ -36,6 +38,21 @@ namespace ACE.Server.Entity
                     totalFollowers += vassal.TotalFollowers + 1;
 
                 return totalFollowers;
+            }
+        }
+
+        /// <summary>
+        /// The direct vassals' 64-bit totals of XP passed up, for those the allegiance panel message has no room for.
+        /// </summary>
+        public IEnumerable<GameMessagePublicUpdatePropertyInt64> VassalsXPBeyondPanel()
+        {
+            if (!HasVassals) yield break;
+
+            foreach (var vassal in Vassals.Values)
+            {
+                var total = vassal.Player?.AllegianceXPGenerated ?? 0;
+                if (total > uint.MaxValue)
+                    yield return new GameMessagePublicUpdatePropertyInt64(vassal.PlayerGuid, PropertyInt64.AllegianceXPGenerated, (long)total);
             }
         }
 

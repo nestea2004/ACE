@@ -358,7 +358,10 @@ namespace ACE.Server.WorldObjects
                     player.SaveBiotaToDatabase();
 
                 if (onlinePlayer != null)
+                {
+                    onlinePlayer.SendVassalsXPGenerated(member.Value);
                     onlinePlayer.Session.Network.EnqueueSend(new GameEventAllegianceUpdate(onlinePlayer.Session, this, member.Value), new GameEventAllegianceAllegianceUpdateDone(onlinePlayer.Session));
+                }
             }
         }
 
