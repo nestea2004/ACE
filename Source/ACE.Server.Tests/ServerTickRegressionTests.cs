@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Net;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text;
 
 using ACE.Entity;
 using ACE.Entity.Enum;
@@ -103,6 +104,7 @@ namespace ACE.Server.Tests
         [DataRow(true)]
         public void SkyPreviewModPatchesTheServersTimeSync(bool ack)
         {
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance); // as Program does, for the mod's chat text
             typeof(SocketManager).GetField("listeners", BindingFlags.Static | BindingFlags.NonPublic).SetValue(null, Array.Empty<ConnectionListener>());
 
             var admin = (Player)RuntimeHelpers.GetUninitializedObject(typeof(Player));

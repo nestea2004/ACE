@@ -41,12 +41,55 @@ namespace
     { return lua_type(L,-1)==LUA_TSTRING ? FString(UTF8_TO_TCHAR(lua_tostring(L,-1))) : TEXT("Plugin raised a non-text error"); }
     int StoreTick(lua_State* L)
     { const int Ref=luaL_ref(L,LUA_REGISTRYINDEX); lua_pushinteger(L,Ref); return 1; }
+    constexpr int InstructionBudget=250000;
+    constexpr int InstructionHookInterval=100;
+    // Far beyond any legitimate callback. Many moderately large native calls can
+    // each be cheap in instructions, so elapsed time is the final backstop.
+    constexpr double MaxCallbackSeconds=2.;
     thread_local int Instructions=0;
+    thread_local double WorkStartedAt=0;
+    void ResetWork() { Instructions=0;WorkStartedAt=FPlatformTime::Seconds(); }
     thread_local double RegexWork=0;
     void Budget(lua_State* L, lua_Debug*)
     {
-        Instructions+=1000;
-        if(Instructions>=250000)luaL_error(L,"plugin instruction budget exceeded");
+        Instructions+=InstructionHookInterval;
+        if(Instructions>=InstructionBudget)luaL_error(L,"plugin instruction budget exceeded");
+        if(FPlatformTime::Seconds()-WorkStartedAt>MaxCallbackSeconds)luaL_error(L,"plugin time limit exceeded");
+    }
+    // The instruction hook does not run inside native library loops. Charge their
+    // work to the same quota before starting them.
+    void ChargeNativeWork(lua_State* L, size_t Work)
+    {
+        if(Work>=size_t(FMath::Max(0,InstructionBudget-Instructions)))luaL_error(L,"plugin instruction budget exceeded");
+        Instructions+=int(Work);
+    }
+    // Upvalue 1 is the original string.rep. An empty result has no allocation to
+    // refuse, so the original would loop for any requested count.
+    int BoundedRepeat(lua_State* L)
+    {
+        size_t Length=0,SeparatorLength=0;
+        luaL_checklstring(L,1,&Length);
+        const lua_Integer Count=luaL_checkinteger(L,2);
+        luaL_optlstring(L,3,"",&SeparatorLength);
+        const size_t Unit=Length+SeparatorLength;
+        if(Count<=0||Unit==0){lua_pushliteral(L,"");return 1;}
+        // The heap limit rejects larger results before anything is copied.
+        if(lua_Unsigned(Count)<=FACEPluginVM::MemoryLimit/Unit)
+            ChargeNativeWork(L,size_t(Count)/16+size_t(Count)*Unit/256);
+        return lua_tocfunction(L,lua_upvalueindex(1))(L);
+    }
+    // Upvalue 1 is the original table.move, which visits every index in the range,
+    // including the empty ones.
+    int BoundedMove(lua_State* L)
+    {
+        const lua_Integer First=luaL_checkinteger(L,2),Last=luaL_checkinteger(L,3);
+        if(Last>=First)
+        {
+            // Unsigned: the distance between two valid integers can exceed lua_Integer.
+            const lua_Unsigned Distance=lua_Unsigned(Last)-lua_Unsigned(First);
+            ChargeNativeWork(L,size_t(FMath::Min<lua_Unsigned>(Distance,InstructionBudget))+1);
+        }
+        return lua_tocfunction(L,lua_upvalueindex(1))(L);
     }
     // Cooperative checkpoint, not an extension of the hard sandbox quota.
     // Leave room to finish one bounded condition and return an intent.
@@ -264,6 +307,10 @@ namespace
         { lua_pushnil(L); lua_setfield(L, -2, Key); }
         lua_pushcfunction(L,PlainContains);lua_setfield(L,-2,"contains");
         lua_pushcfunction(L,PlainFind);lua_setfield(L,-2,"findplain");
+        lua_getfield(L,-1,"rep");lua_pushcclosure(L,BoundedRepeat,1);lua_setfield(L,-2,"rep");
+        lua_pop(L, 1);
+        lua_getglobal(L,"table");
+        lua_getfield(L,-1,"move");lua_pushcclosure(L,BoundedMove,1);lua_setfield(L,-2,"move");
         lua_pop(L, 1);
         lua_pushcfunction(L,RegexMatch);lua_setglobal(L,"regexmatch");
         lua_pushcfunction(L,RegexTest);lua_setglobal(L,"regextest");
@@ -340,7 +387,7 @@ FACEPluginVM::FACEPluginVM()
 FACEPluginVM::~FACEPluginVM() { if (State) lua_close(State); }
 bool FACEPluginVM::Load(const FString& Source, FString& Error, const FString& Policy)
 {
-    SpellIndexWork=0;Instructions=0;RegexWork=0;
+    SpellIndexWork=0;RegexWork=0;ResetWork();
     if (!State) { Error = TEXT("Cannot initialize plugin VM"); return false; }
     FTCHARToUTF8 Utf8(*Source, Source.Len());
     if (Utf8.Length() > ACEPluginFiles::MaxMainLuaBytes)
@@ -350,7 +397,7 @@ bool FACEPluginVM::Load(const FString& Source, FString& Error, const FString& Po
     }
     lua_pushcfunction(State, Open);
     if (lua_pcall(State, 0, 0, 0) != LUA_OK) { Error = LuaError(State); return false; }
-    lua_sethook(State, Budget, LUA_MASKCOUNT, 1000);
+    lua_sethook(State, Budget, LUA_MASKCOUNT, InstructionHookInterval);
     // One bounded rule evaluator is shared by UCM and Item Tools. Scripts still
     // have no filesystem access; this is an engine-supplied API module.
     FString Rules;
@@ -369,7 +416,7 @@ bool FACEPluginVM::Load(const FString& Source, FString& Error, const FString& Po
         FTCHARToUTF8 PolicyUTF8(*PolicySource);
         if(luaL_loadbufferx(State,PolicyUTF8.Get(),PolicyUTF8.Length(),"builtinpolicy","t")!=LUA_OK||lua_pcall(State,0,1,0)!=LUA_OK||!lua_isfunction(State,-1))
         {Error=LuaError(State);lua_settop(State,0);return false;}
-        lua_setglobal(State,"builtinpolicy");Instructions=0;
+        lua_setglobal(State,"builtinpolicy");ResetWork();
         FString Defaults;TSharedPtr<FJsonObject> DefaultProfile;
         if(FFileHelper::LoadFileToString(Defaults,*(Plugin->GetBaseDir()/TEXT("ClientMods")/Policy/TEXT("default.json")))&&FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Defaults),DefaultProfile))
         {
@@ -486,10 +533,10 @@ bool FACEPluginVM::Step(const TSharedPtr<FJsonObject>& Snapshot, const TSharedPt
 {
     ACE_PROFILE_SCOPE(PluginLua);
     TRACE_CPUPROFILER_EVENT_SCOPE(ACEPluginLuaStep);
-    Intent.Reset();RegexWork=0;SpellIndexWork=0;Instructions=0;
+    Intent.Reset();RegexWork=0;SpellIndexWork=0;ResetWork();
     lua_settop(State, 0);
     ON_SCOPE_EXIT { lua_settop(State, 0); };
-    lua_sethook(State, Budget, LUA_MASKCOUNT, 1000);
+    lua_sethook(State, Budget, LUA_MASKCOUNT, InstructionHookInterval);
     lua_rawgeti(State, LUA_REGISTRYINDEX, Function);
     {
         TRACE_CPUPROFILER_EVENT_SCOPE(ACEPluginLuaInputs);

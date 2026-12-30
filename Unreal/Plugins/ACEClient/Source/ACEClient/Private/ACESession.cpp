@@ -2137,8 +2137,57 @@ void FACESession::HandleGameMessage(const TArray<uint8>& MessageBytes, double Re
 	}
 }
 
+// Reads the whole roster before the session changes. A false count or a truncated
+// message must not read past the payload or replace the characters with a partial list.
+static bool ReadCharacterList(FACEBinaryReader& Reader, TArray<FACECharacterInfo>& OutCharacters,
+	int32& OutSlotCount, FString& OutAccount)
+{
+	// ReadString16L returns an empty string on truncation, which is also a valid name.
+	auto ReadName = [&Reader](FString& Out)
+	{
+		if (!Reader.CanRead(2)) return false;
+		const int32 Start = Reader.Tell();
+		const int32 Length = Reader.ReadUInt16();
+		if (!Reader.CanRead(Length)) return false;
+		Reader.Seek(Start);
+		Out = Reader.ReadString16L();
+		return true;
+	};
+	if (!Reader.CanRead(8)) return false;
+	Reader.ReadUInt32(); // 0
+	const uint32 Count = Reader.ReadUInt32();
+	// Id, padded name and delete time take at least 12 bytes.
+	if (Count > static_cast<uint32>(Reader.Remaining() / 12)) return false;
+	OutCharacters.Reserve(static_cast<int32>(Count));
+	for (uint32 i = 0; i < Count; ++i)
+	{
+		FACECharacterInfo Info;
+		if (!Reader.CanRead(4)) return false;
+		Info.CharacterId = static_cast<int32>(Reader.ReadUInt32());
+		if (!ReadName(Info.Name) || !Reader.CanRead(4)) return false;
+		Info.DeleteSeconds = static_cast<int32>(Reader.ReadUInt32());
+		OutCharacters.Add(Info);
+	}
+	if (!Reader.CanRead(8)) return false;
+	Reader.ReadUInt32(); // 0
+	OutSlotCount = FMath::Clamp(static_cast<int32>(Reader.ReadUInt32()), 1, 100);
+	return ReadName(OutAccount);
+}
+
 void FACESession::HandleCharacterList(FACEBinaryReader& Reader)
 {
+	TArray<FACECharacterInfo> ReceivedCharacters;
+	int32 ReceivedSlotCount = 0;
+	FString ReceivedAccount;
+	if (!ReadCharacterList(Reader, ReceivedCharacters, ReceivedSlotCount, ReceivedAccount))
+	{
+		// Nothing can continue without a roster, so report it instead of waiting forever.
+		ConnectionError = TEXT("The server sent an invalid character list. Please reconnect to the server.");
+		Log(ConnectionError);
+		SetState(EACESessionState::Failed);
+		return;
+	}
+
 	++CharacterSelectionRevision;
 	RetryableEnterCharacter = 0;
 	bCanRetryLogoutLogin = false;
@@ -2148,23 +2197,12 @@ void FACESession::HandleCharacterList(FACEBinaryReader& Reader)
 		|| State == EACESessionState::InWorld
 		|| State == EACESessionState::EnteringWorld;
 
-	Reader.ReadUInt32(); // 0
-	const uint32 Count = Reader.ReadUInt32();
-	Characters.Reset();
-	for (uint32 i = 0; i < Count; ++i)
-	{
-		FACECharacterInfo Info;
-		Info.CharacterId = static_cast<int32>(Reader.ReadUInt32());
-		Info.Name = Reader.ReadString16L();
-		Info.DeleteSeconds = static_cast<int32>(Reader.ReadUInt32());
-		Characters.Add(Info);
-	}
-	Reader.ReadUInt32(); // 0
-	CharacterSlotCount = FMath::Clamp(static_cast<int32>(Reader.ReadUInt32()), 1, 100);
+	Characters = MoveTemp(ReceivedCharacters);
+	CharacterSlotCount = ReceivedSlotCount;
 	PendingCharacterMutation = 0;
 	CharacterManagementError.Reset();
 	bCharacterCreationPending = false;
-	AccountName = Reader.ReadString16L();
+	AccountName = MoveTemp(ReceivedAccount);
 
 	if (bReturningFromWorld)
 	{
@@ -2182,6 +2220,7 @@ void FACESession::HandleCharacterList(FACEBinaryReader& Reader)
 
 void FACESession::HandlePlayerCreate(FACEBinaryReader& Reader)
 {
+	if (!Reader.CanRead(4)) return;
 	PortalStormExpiresAt = 0.0;
 	PlayerGuid = static_cast<int32>(Reader.ReadUInt32());
 	Log(FString::Printf(TEXT("PlayerCreate guid=0x%08X"), PlayerGuid));
@@ -7715,11 +7754,14 @@ void FACESession::HandleCharacterTitle(FACEBinaryReader& Reader)
 		return;
 	}
 	Reader.ReadUInt32(); // status
-	DisplayTitleId = Reader.ReadUInt32();
+	const uint32 ReceivedTitleId = Reader.ReadUInt32();
 	const uint32 Num = Reader.ReadUInt32();
+	// Bound the count before reserving or replacing the known titles.
+	if (Num > static_cast<uint32>(Reader.Remaining() / 4)) return;
+	DisplayTitleId = ReceivedTitleId;
 	CharacterTitleIds.Reset();
 	CharacterTitleIds.Reserve(static_cast<int32>(Num));
-	for (uint32 i = 0; i < Num && Reader.CanRead(4); ++i)
+	for (uint32 i = 0; i < Num; ++i)
 	{
 		CharacterTitleIds.Add(Reader.ReadUInt32());
 	}
