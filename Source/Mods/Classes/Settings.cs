@@ -32,6 +32,7 @@ public sealed class Settings
 
     public TrainerSettings Trainers { get; set; } = new();
     public ElementalistSettings Elementalist { get; set; } = new();
+    public WarlockSettings Warlock { get; set; } = new();
 }
 
 public sealed class TrainerSettings

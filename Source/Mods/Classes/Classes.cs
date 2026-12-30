@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 
 namespace Classes;
 
-public enum ClassId { None, Elementalist }
+public enum ClassId { None, Elementalist, Warlock }
 
 public sealed record ClassInfo(ClassId Id, string Summary, Skill[] Skills, Func<int, string> Signature)
 {
@@ -25,6 +25,9 @@ public static class Tiers
     {
         new(ClassId.Elementalist, "Fire, blade and bludgeon war bolts and arcs burst onto nearby monsters.", new[] { Skill.WarMagic, Skill.MagicDefense },
             t => $"bolts and arcs hit {Step(S.Elementalist.Extra, t)} more monsters for {Percent(Climb(S.Elementalist.Damage, t))} damage"),
+        new(ClassId.Warlock, "Life drains leap to nearby monsters, and Fae fight for you.", new[] { Skill.LifeMagic, Skill.MagicDefense },
+            t => $"health drains reach {Step(S.Warlock.Extra, t)} more monster{(Step(S.Warlock.Extra, t) == 1 ? "" : "s")} for {Percent(Climb(S.Warlock.Damage, t))}, "
+                + (t < S.Warlock.SecondFaeAtTier ? "one Fae" : "two Fae") + (t >= S.Warlock.QueenAtTier ? ", the Fae Queen" : "") + (t >= S.Warlock.ExtraMonsterAtTier ? ", Fae spells hit one more monster" : "")),
     };
 
     public static ClassInfo Info(ClassId id) => All.FirstOrDefault(x => x.Id == id);
@@ -69,6 +72,7 @@ public static class Tiers
         player.SetProperty(ClassProperty, (int)id);
         player.RemoveProperty(BoughtProperty);
         player.RemoveProperty(TestProperty);
+        Companions.Of(player).DismissAll();
         ShowSkills(player, old);
         ShowSkills(player, Info(id));
         player.RushNextPlayerSave(5);

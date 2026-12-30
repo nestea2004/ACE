@@ -9,7 +9,15 @@ public static class Damage
     [HarmonyPostfix, HarmonyPatch(typeof(SpellProjectile), nameof(SpellProjectile.DamageTarget))]
     private static void SpellHit(SpellProjectile __instance, Creature target) => Mod.Safely("spell hit", () =>
     {
-        if (__instance.ProjectileSource is Player player && target is not Player) Elementalist(__instance, player, target);
+        if (target is Player) return;
+        if (__instance.ProjectileSource is Fae fae)
+        {
+            if (fae.Tier >= S.Warlock.ExtraMonsterAtTier) Splash.Magic(__instance, target, 1, 1, S.Warlock.Range);
+            if (!Splash.Spreading) fae.PetOnAttackMonster(target);
+        }
+        if (__instance.ProjectileSource is not Player player) return;
+        if (Fae.Elements.ContainsKey(__instance.Spell.DamageType)) Companions.Of(player).Element = __instance.Spell.DamageType;
+        Elementalist(__instance, player, target);
     });
 
     private static void Elementalist(SpellProjectile hit, Player player, Creature target)

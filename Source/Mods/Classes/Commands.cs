@@ -7,9 +7,9 @@ public static class Commands
     private static Settings S => Mod.Settings;
 
     private const string Usage = "/class: your class and next tier.\n/class list: the classes.\n/class info <name>: what a class gets, tier by tier.\n"
-        + "/class choose <name>: take a class, or change it.\n/class buy: buy your next tier.";
+        + "/class choose <name>: take a class, or change it.\n/class buy: buy your next tier.\n/class fae <name>, /class summon, /class dismiss: a Warlock's Fae.";
 
-    [CommandHandler("class", AccessLevel.Player, CommandHandlerFlag.RequiresWorld, "Your character class.", "list | info <name> | choose <name> | buy")]
+    [CommandHandler("class", AccessLevel.Player, CommandHandlerFlag.RequiresWorld, "Your character class.", "list | info <name> | choose <name> | buy | fae <name> | summon | dismiss")]
     public static void Handle(Session session, params string[] parameters)
     {
         if (session.Player is not { } player) return;
@@ -22,6 +22,9 @@ public static class Commands
             case "info": Info(player, rest); break;
             case "choose" or "switch": Choose(player, rest); break;
             case "buy" or "up": Buy(player); break;
+            case "fae": player.SendMessage(Companions.Choose(player, rest)); break;
+            case "summon" or "call": player.SendMessage(Companions.Of(player).Summon(player), ChatMessageType.Magic); break;
+            case "dismiss": player.SendMessage(Companions.Of(player).DismissAll() > 0 ? "Your Fae leave." : "You have no Fae with you."); break;
             default: player.SendMessage(Usage); break;
         }
     }
@@ -42,7 +45,8 @@ public static class Commands
         player.SendMessage($"{text}");
     }
 
-    private static string Extra(Player player) => "";
+    private static string Extra(Player player) => !Tiers.Is(player, ClassId.Warlock, out int tier) ? ""
+        : $"\nCast a drain, or use /class summon, to call: {string.Join(" and ", Companions.Chosen(player, tier))}. /class fae picks others.";
 
     private static string Gains(ClassInfo info, int tier) =>
         (info.Skills.Length > 0 && Tiers.BonusAt(tier) > 0 ? $"+{Tiers.BonusAt(tier)} {string.Join(" and ", info.Skills.Select(x => x.ToSentence()))}; " : "") + info.Signature(tier);

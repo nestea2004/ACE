@@ -36,7 +36,7 @@ public static class Npcs
     [HarmonyPostfix, HarmonyPatch(typeof(WorldObject), nameof(WorldObject.IsDynamicThatShouldPersistToShard))]
     private static void NeverSaved(WorldObject __instance, ref bool __result)
     {
-        if (ours.ContainsKey(__instance.WeenieClassId)) __result = false;
+        if (__instance is Fae || ours.ContainsKey(__instance.WeenieClassId)) __result = false;
     }
 
     private static Weenie Trainer() => new()

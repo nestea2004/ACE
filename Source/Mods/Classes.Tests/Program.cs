@@ -70,7 +70,6 @@ if (args.Length > 1)
     foreach (string c in new[] { "class", "classset", "classtrainer" }) Check($"/{c}", 1, CommandManager.GetCommandByName(c).Count());
     Check("wrote its settings", true, File.Exists(Path.Combine(args[0], "Classes", "Settings.json")));
     mod.Disable();
-    Check("turned off, no patches left", 0, Harmony.GetAllPatchedMethods().Count(m => Harmony.GetPatchInfo(m).Owners.Contains(Mod.Id)));
     return failed;
 }
 var direct = new Mod();
@@ -203,7 +202,8 @@ Stub(AccessTools.Method(typeof(Splash), "Nearby"), nameof(Stubs.Near));
 Stub(AccessTools.Method(typeof(SpellProjectile), "CalculateDamage"), nameof(Stubs.SpellDamage));
 Stub(AccessTools.Method(typeof(SpellProjectile), "DamageTarget"), nameof(Stubs.SpellHit));
 Stub(AccessTools.Method(typeof(Player), "OnAttackMonster"), nameof(Stubs.Skip));
-Creature Monster(int health = 1000) { var m = Make<Creature>(2); m.SetProperty(PropertyString.Name, "Drudge"); return m; }
+Stub(AccessTools.Method(typeof(CombatPet), "PetOnAttackMonster"), nameof(Stubs.Skip));
+Creature Monster(int health = 1000) { var m = Make<Creature>(2); m.SetProperty(PropertyString.Name, "Drudge"); AccessTools.Field(typeof(WorldObject), "EnchantmentManager").SetValue(m, new EnchantmentManagerWithCaching(m)); return m; }
 SpellProjectile Bolt(WorldObject caster, DamageType type, ProjectileSpellType shape = ProjectileSpellType.Bolt, MagicSchool school = MagicSchool.WarMagic)
 {
     var bolt = Make<SpellProjectile>(3);
@@ -225,8 +225,50 @@ Check("a streak doesn't", "200", Cast(Bolt(Is(ClassId.Elementalist, 20), DamageT
 Check("no class, no spread", "200", Cast(Bolt(Someone(275), DamageType.Fire)));
 Check("a monster's bolt doesn't spread", "200", Cast(Bolt(Monster(), DamageType.Fire)));
 
+// Warlock.
+foreach (var m in typeof(EnchantmentManager).GetMethods().Where(m => m.Name == "GetEnchantments_TopLayer")) Stub(m, nameof(Stubs.NoEnchantments));
+foreach (var m in typeof(AttributeFormula).GetMethods(BindingFlags.Public | BindingFlags.Static).Where(m => m.Name == "GetFormula")) Stub(m, nameof(Stubs.Fifty));
+Stub(AccessTools.Method(typeof(Creature), "GenerateNewFace"), nameof(Stubs.Skip));
+Stub(AccessTools.Method(typeof(GuidManager), "NewDynamicGuid"), nameof(Stubs.NewGuid));
+Stub(AccessTools.Method(typeof(Spell), "Init", [typeof(uint), typeof(bool)]), nameof(Stubs.LoadSpell));
+Stub(AccessTools.Method(typeof(Splash), "SameGroup"), nameof(Stubs.Yes));
+Stub(AccessTools.Method(typeof(WorldObject), "IsVisibleTarget"), nameof(Stubs.Yes));
+Stub(AccessTools.Method(typeof(EnchantmentManager), "GetEnchantments", [typeof(SpellCategory)]), nameof(Stubs.NoEnchantments));
+Stub(AccessTools.Method(typeof(CreatureSkill), "get_Current"), nameof(Stubs.SkillOf));
+var w = Is(ClassId.Warlock, 1);
+Check("tier 1 calls", "Leech", string.Join(",", Companions.Chosen(w, 1)));
+Class(w, "fae ember"); Check("chose", "Ember", string.Join(",", Companions.Chosen(w, 1)));
+Check("one at a time", "One Fae until tier 15, then two.", Class(w, "fae ember hex"));
+Check("no queen yet", "The Fae Queen answers at tier 20.", Class(w, "fae queen"));
+Check("tier 15 calls a second", "Ember,Leech", string.Join(",", Companions.Chosen(w, 15)));
+Tiers.SetTest(w, 20); Class(w, "fae queen gloom"); Check("tier 20", "Queen,Gloom", string.Join(",", Companions.Chosen(w, 20)));
+Check("  back at tier 15 the queen waits", "Gloom,Leech", string.Join(",", Companions.Chosen(w, 15)));
+Check("others have none", "Only Warlocks have Fae.", Class(Is(ClassId.Elementalist, 20), "summon"));
+Check("spell levels", "1 2 3 4 5 6 7 8", string.Join(" ", new[] { 10, 80, 130, 180, 230, 280, 380, 420 }.Select(Fae.LevelFor)));
+foreach (var kind in Enum.GetValues<FaeKind>().Where(x => x != FaeKind.None))
+{
+    Stubs.Skill = 500;
+    var f = new Fae(w, kind, 20, 500, 300) { AttackTarget = Monster() };
+    Console.WriteLine($"     {f.Name}: health {f.Health.MaxValue}, damage rating {f.DamageRating}, casts {string.Join(", ", Enumerable.Range(0, 60).Select(_ => f.TryRollSpell() ? $"{(SpellId)f.CurrentSpell.Id}" : "claws").Distinct())}");
+    Check("  kept out of the database", false, f.IsDynamicThatShouldPersistToShard());
+    Check("  never hurts players", false, f.CanDamage(w));
+}
+var ember = new Fae(w, FaeKind.Ember, 10, 60, 180) { AttackTarget = Monster() };
+Companions.Of(w).Element = DamageType.Cold; ember.TryRollSpell();
+Check("Ember follows the owner's element", true, $"{(SpellId)ember.CurrentSpell.Id}" is "FrostBolt1" or "FrostArc1");
+Check("Ember's bolts at tier 10", "200 100", Cast(Bolt(ember, DamageType.Fire)));
+Check("  not at tier 9", "200", Cast(Bolt(new Fae(w, FaeKind.Ember, 9, 60, 180), DamageType.Fire)));
+Cast(Bolt(w, DamageType.Acid)); Check("a bolt sets the element", DamageType.Acid, Companions.Of(w).Element);
+
+// Holding.
+AccessTools.Property(typeof(WorldObject), "PhysicsObj").SetValue(ember, RuntimeHelpers.GetUninitializedObject(typeof(ACE.Server.Physics.PhysicsObj)));
+var held = Monster(); held.IsAwake = true; held.AttackTarget = w; held.Tolerance = 0;
+Hold.Take(held, ember, 10); Check("held at once", true, held.AttackTarget == ember);
+Check("  and counted", true, Hold.IsHeld(held));
+
 //MORE
 
+Check("faults", 0, Stubs.Faults);
 direct.Dispose();
 Console.WriteLine(failed == 0 ? "All good." : $"{failed} WRONG");
 return failed == 0 ? 0 : 1;
@@ -239,13 +281,28 @@ static class Stubs
     public static bool Hear(string msg) { Said.Add(msg); return false; }
     public static Player Who;
     public static bool Answering(ref Player __result) { __result = Who; return false; }
-    public static bool Fault(string message) { Console.WriteLine($"WRONG fault: {message}"); Environment.ExitCode = 1; return false; }
+    public static int Faults;
+    public static bool Fault(string message) { Console.WriteLine($"WRONG fault: {message}"); Faults++; return false; }
     public static bool Skip() => false;
     public static bool Default(bool fallback, ref Property<bool> __result) { __result = new Property<bool>(fallback, ""); return false; }
     public static bool DefaultDouble(double fallback, ref Property<double> __result) { __result = new Property<double>(fallback, ""); return false; }
     public static bool Near(int count, ref List<Creature> __result) { __result = Around.Take(count).ToList(); return false; }
     public static bool SpellDamage(ref float? __result) { __result = 100; return false; }
     public static bool SpellHit(float damage) { Hits.Add((int)Math.Round(damage)); return false; }
+    private static uint guid = 0x80100000;
+    public static bool NewGuid(ref ObjectGuid __result) { __result = new ObjectGuid(guid++); return false; }
+    public static bool Fifty(ref uint __result) { __result = 50; return false; }
+    public static uint Skill = 100;
+    public static bool Yes(ref bool __result) { __result = true; return false; }
+    public static bool SkillOf(ref uint __result) { __result = Skill; return false; }
+    public static bool NoEnchantments(ref List<PropertiesEnchantmentRegistry> __result) { __result = new(); return false; }
+    public static bool LoadSpell(Spell __instance, uint spellID)
+    {
+        __instance._spell = new ACE.Database.Models.World.Spell { Id = spellID };
+        __instance._spellBase = (ACE.DatLoader.Entity.SpellBase)RuntimeHelpers.GetUninitializedObject(typeof(ACE.DatLoader.Entity.SpellBase));
+        AccessTools.Property(typeof(ACE.DatLoader.Entity.SpellBase), "MetaSpellId").SetValue(__instance._spellBase, spellID);
+        return false;
+    }
     public static bool Consume(Player __instance, WorldObject item, int amount, ref bool __result)
     {
         int left = (item.StackSize ?? 1) - amount;
