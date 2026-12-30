@@ -1,5 +1,6 @@
 using ACE.Entity.Enum.Properties;
 using ACE.Server.Managers;
+using ACE.Server.Network.GameAction.Actions;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -21,9 +22,21 @@ namespace ACE.Server.Tests
         }
 
         [TestMethod]
-        public void FullPassedUpTotalIsSentAtLogin()
+        [DataRow(new byte[0], false)] // the original client's request ends here
+        [DataRow(new byte[] { (byte)'X', (byte)'P', (byte)'6', (byte)'4' }, true)]
+        [DataRow(new byte[] { 0, 0, 0, 0 }, false)]
+        [DataRow(new byte[] { (byte)'X', (byte)'P' }, false)]
+        [DataRow(new byte[] { (byte)'X', (byte)'P', (byte)'6', (byte)'4', 0 }, false)]
+        public void OnlyAClientThatAsksGetsTheFullTotal(byte[] trailer, bool asked)
         {
-            Assert.IsTrue(SendOnLoginProperties.PropertiesInt64.Contains((ushort)PropertyInt64.AllegianceXPGenerated));
+            using var reader = new System.IO.BinaryReader(new System.IO.MemoryStream(trailer));
+            Assert.AreEqual(asked, GameActionAllegianceUpdateRequest.WantsFullTotal(reader));
+        }
+
+        [TestMethod]
+        public void FullPassedUpTotalIsNotSentUnasked()
+        {
+            Assert.IsFalse(SendOnLoginProperties.PropertiesInt64.Contains((ushort)PropertyInt64.AllegianceXPGenerated));
         }
     }
 }

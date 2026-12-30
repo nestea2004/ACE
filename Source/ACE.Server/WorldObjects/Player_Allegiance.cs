@@ -35,11 +35,19 @@ namespace ACE.Server.WorldObjects
         }
 
         /// <summary>
-        /// Sends the full 64-bit total of XP passed up to the patron.
-        /// The allegiance panel message can only hold the first 32 bits' worth.
+        /// This player's client asked for the 64-bit total of XP passed up (see GameActionAllegianceUpdateRequest).
+        /// The original client never asks, and is never sent it.
+        /// </summary>
+        public bool WantsAllegianceXPGenerated { get; set; }
+
+        /// <summary>
+        /// Sends the full 64-bit total of XP passed up to the patron, to a client that asked for it.
+        /// The allegiance panel message, which every client gets, only has room for 32 bits.
         /// </summary>
         public void SendAllegianceXPGenerated()
         {
+            if (!WantsAllegianceXPGenerated) return;
+
             Session.Network.EnqueueSend(new GameMessagePrivateUpdatePropertyInt64(this, PropertyInt64.AllegianceXPGenerated, (long)AllegianceXPGenerated));
         }
 

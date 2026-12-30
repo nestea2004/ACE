@@ -26,7 +26,6 @@ namespace ACE.Entity.Enum.Properties
 
         /* Custom Properties */
         AllegianceXPCached    = 9000,
-        [SendOnLogin] // the allegiance panel message only has room for 32 bits
         AllegianceXPGenerated = 9001,
         AllegianceXPReceived  = 9002,
         VerifyXp              = 9003,
