@@ -118,8 +118,8 @@ public class PatchClass(BasicMod mod, string settingsName = "Settings.json") : B
         }
     }
 
-    private const string ShortUsage = "/b list: what you have banked.\n/b d: deposit everything the bank takes: pyreals, trade notes, items, keys and luminance.\n"
-        + "/b d <item> [amount]: deposit all of one item, or some. Also /b d cash and /b d lum.\n/b w <item or note> [amount]: withdraw. Also /b w lum.";
+    private const string ShortUsage = "/b list: what you have banked.\n/b d: deposit everything the bank takes: pyreals, trade notes, peas, items, keys and luminance.\n"
+        + "/b d <item> [amount]: deposit all of one item, or some. Also /b d cash, /b d peas and /b d lum.\n/b w <item or note> [amount]: withdraw. Also /b w lum.";
 
     /// <summary>Short forms over the other commands: /b list, /b d and /b w.</summary>
     [CommandHandler("b", AccessLevel.Player, CommandHandlerFlag.RequiresWorld, "Your bank, for short.", "list | d [item [amount]] | w <item> [amount]")]
@@ -161,6 +161,7 @@ public class PatchClass(BasicMod mod, string settingsName = "Settings.json") : B
 
             case "d" or "dep" or "deposit" when name == "":
                 HandleCash(session, "give");
+                Melt(player, Settings.Melts, int.MaxValue);
                 foreach (var item in Settings.Items)
                     if (player.GetNumInventoryItemsOfWCID(item.Id) is > 0 and var held)
                         HandleDeposit(player, item, held);
@@ -176,6 +177,11 @@ public class PatchClass(BasicMod mod, string settingsName = "Settings.json") : B
                     player.SendMessage($"/b d {name} deposits all of it, so leave out the amount.");
                 else if (lum) HandleLum(session, "give");
                 else if (cash) HandleCash(session, "give");
+                else if (Melts(name) is { Count: > 0 } melts)
+                {
+                    if (!Melt(player, melts, amount is null or "*" ? int.MaxValue : int.Parse(amount)))
+                        player.SendMessage($"You have no {(melts.Count == 1 ? melts[0].Name : "peas")} to deposit.");
+                }
                 else HandleBank(session, "give", name, amount ?? "*");
                 return;
 
@@ -195,6 +201,35 @@ public class PatchClass(BasicMod mod, string settingsName = "Settings.json") : B
                 player.SendMessage(ShortUsage);
                 return;
         }
+    }
+
+    /// <summary>What a typed name means among the items turned into pyreals: "peas" is all of the peas.</summary>
+    private static List<MeltItem> Melts(string name) => name.ToLowerInvariant() is "pea" or "peas"
+        ? Settings.Melts.Where(x => x.Name.EndsWith("Pea")).ToList()
+        : Settings.Melts.Where(x => $"{x.Id}" == name || x.Name.StartsWith(name.EndsWith("peas", StringComparison.OrdinalIgnoreCase) ? name[..^1] : name, StringComparison.OrdinalIgnoreCase)).Take(1).ToList();
+
+    /// <summary>Turns up to <paramref name="amount"/> of each into banked pyreals. False when there were none.</summary>
+    private static bool Melt(Player player, List<MeltItem> items, int amount)
+    {
+        long total = 0;
+        var what = new List<string>();
+        foreach (var item in items)
+        {
+            int held = player.GetNumInventoryItemsOfWCID(item.Id);
+            if (!(Math.Min(held, amount) is > 0 and var wanted)) continue;
+            int value = ACE.Database.DatabaseManager.World.GetCachedWeenie(item.Id)?.GetProperty(PropertyInt.StackUnitValue) ?? 0;
+            if (value <= 0) continue;
+            player.TryTakeItems(item.Id, wanted);
+            // Only what is really gone counts.
+            int taken = held - player.GetNumInventoryItemsOfWCID(item.Id);
+            if (taken <= 0) continue;
+            total += (long)taken * value;
+            what.Add($"{taken:N0} {item.Name}{(taken == 1 ? "" : "s")}");
+        }
+        if (what.Count == 0) return false;
+        player.IncCash(total);
+        player.SendMessage($"Turned {string.Join(", ", what)} into {total:N0} pyreals.  You have {player.CashText()}.");
+        return true;
     }
 
     [CommandHandler("lum", AccessLevel.Player, CommandHandlerFlag.RequiresWorld)]

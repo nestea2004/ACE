@@ -206,6 +206,19 @@ s = Rich(0, 249_999, 0); s.Inventory.Clear(); var one = Make<GenericObject>(Pyre
 Say(s, "d"); Check("  exactly enough", "1 and 0", $"{Notes(s)} and {Loose(s)}");
 s = Rich(0, 1_000_000, 2);
 Say(s, "list"); Check("/b list turns older pyreals into MMDs", "6 and 0", $"{Notes(s)} and {Loose(s)}");
+const uint PyrealPea = 8330, GoldPea = 8327, SilverPea = 8331;
+Kind(PyrealPea, WeenieType.SpellComponent, "Pyreal Pea", 100, 50_000); Kind(GoldPea, WeenieType.SpellComponent, "Gold Pea", 100, 25_000); Kind(SilverPea, WeenieType.SpellComponent, "Silver Pea", 100, 12_500);
+void Peas(uint wcid, params int[] stacks)
+{
+    foreach (int n in stacks) { var o = Make<Stackable>(wcid); o.SetProperty(PropertyInt.StackSize, n); s.Inventory[o.Guid] = o; }
+}
+string Left() => $"{Held(s, PyrealPea)}, {Held(s, GoldPea)}, {Held(s, SilverPea)}";
+s = Someone(100, 0); Peas(PyrealPea, 100, 3); Peas(GoldPea, 2); Peas(SilverPea, 3);
+Say(s, "d gold peas 1"); Check("/b d one gold pea", "25000; 103, 1, 3 left", $"{Cash(s)}; {Left()} left");
+Say(s, "d silver"); Check("/b d silver", "62500; 103, 1, 0 left", $"{Cash(s)}; {Left()} left");
+Say(s, "d cash"); Check("/b d cash keeps the peas", "62600; 103, 1, 0 left", $"{Cash(s)}; {Left()} left");
+Say(s, "d"); Check("/b d: the rest, as MMDs", "20 and 237600; 0, 0, 0 left", $"{Notes(s)} and {Loose(s)}; {Left()} left");
+Say(s, "d peas"); Check("/b d peas with none: nothing", 5_237_600, Cash(s));
 s = Someone(0, 0);
 void Key(uint wcid, int uses) { var k = Make<Key>(wcid); k.Structure = (ushort)uses; s.Inventory[k.Guid] = k; }
 string InPack(uint wcid) => string.Join(",", s.Inventory.Values.Where(x => x.WeenieClassId == wcid).Select(x => x.Structure).OrderDescending());

@@ -30,6 +30,16 @@ public class Settings
         new ("Durable Legendary Key", 51954, 40008),
         new ("Aged Legendary Key", 48746, 40009),
     };
+    /// <summary>
+    /// Items the bank turns into pyreals, at the server's own value for them. They can't be taken out again.
+    /// No vendor should sell one for less than its value, or it could be banked for a profit.
+    /// </summary>
+    public List<MeltItem> Melts { get; set; } = new()
+    {
+        new ("Pyreal Pea", 8330),
+        new ("Gold Pea", 8327),
+        new ("Silver Pea", 8331),
+    };
     //Reduces amount to a cap
     public bool ExcessSetToMax { get; set; } = true;
 
@@ -65,6 +75,7 @@ public class Settings
 }
 
 public record BankItem(string Name, uint Id, int Prop);
+public record MeltItem(string Name, uint Id);
 public record CurrencyItem(string Name, uint Id, int Value);
 
 
