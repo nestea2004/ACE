@@ -18,9 +18,9 @@ public sealed class Mod : IHarmonyMod
 
     private const string Usage = "/fship: your fellowship's details.\n/fship create [name]: start one. It starts open.\n/fship add <player>: invite.\n"
         + "/fship addlandblock: invite everyone nearby.\n/fship join <player> [password]: join their fellowship.\n"
-        + "/fship joinlandblock [password]: join the largest open one nearby.\n/fship list: fellowships you can join.\n"
+        + "/fship joinlandblock [password]: join the largest one nearby, open or closed.\n/fship list: fellowships you can join.\n"
         + "/fship password [word|off]: leader sets a join password. Never use your account password.\n"
-        + "/fship open, /fship close: leader lets anyone join, or invited players only.\n/fship quit, /fship disband: leave or break up.";
+        + "/fship open, /fship close: leader lets anyone join from anywhere, or only invited and nearby players.\n/fship quit, /fship disband: leave or break up.";
 
     // Gone with the fellowship or the player they belong to.
     private static readonly ConditionalWeakTable<Fellowship, string> passwords = new();
@@ -124,7 +124,7 @@ public sealed class Mod : IHarmonyMod
             return;
         }
         var members = f.GetFellowshipMembers();
-        string joining = f.IsLocked ? "locked" : !f.Open ? "closed, by invitation" : PasswordOf(f) is null ? "open" : "open, with a password";
+        string joining = f.IsLocked ? "locked" : (f.Open ? "open" : "closed") + (PasswordOf(f) is null ? "" : ", with a password");
         string xp = !f.ShareXP ? "not shared" : f.EvenShare ? "shared evenly" : "shared by level";
         player.SendMessage($"{f.FellowshipName}: {members.Count} of {Fellowship.MaxFellows}, {joining}. Experience is {xp}.\n"
             + string.Join("\n", members.Values.OrderByDescending(m => m.Guid.Full == f.FellowshipLeaderGuid).ThenBy(m => m.Name)
@@ -213,11 +213,11 @@ public sealed class Mod : IHarmonyMod
         else TryJoin(player, f, word);
     }
 
-    private static void TryJoin(Player player, Fellowship f, string? word)
+    private static void TryJoin(Player player, Fellowship f, string? word, bool nearby = false)
     {
         var members = f.GetFellowshipMembers();
         if (f.IsLocked) player.SendMessage($"{f.FellowshipName} is locked.");
-        else if (!f.Open) player.SendMessage($"{f.FellowshipName} is closed: {LeaderOf(f, members)} has to invite you.");
+        else if (!f.Open && !nearby) player.SendMessage($"{f.FellowshipName} is closed: {LeaderOf(f, members)} has to invite you, or use /fship joinlandblock near them.");
         else if (members.Count >= Fellowship.MaxFellows) player.SendMessage($"{f.FellowshipName} is full.");
         else if (PasswordOf(f) is { } password && password != word) player.SendMessage(word is null ? $"{f.FellowshipName} needs a password." : "That is not the password.");
         else if (player.IsBusy && PropertyManager.GetBool("fellow_busy_no_recruit").Item) player.SendMessage("You are busy.");
@@ -230,19 +230,19 @@ public sealed class Mod : IHarmonyMod
         }
     }
 
-    private static List<(Fellowship F, Dictionary<uint, Player> Members)> Joinable(IEnumerable<Player> players) =>
-        players.Select(p => p.Fellowship).Where(f => f is { Open: true, IsLocked: false }).Distinct()
+    private static List<(Fellowship F, Dictionary<uint, Player> Members)> Joinable(IEnumerable<Player> players, bool closedToo = false) =>
+        players.Select(p => p.Fellowship).Where(f => f is { IsLocked: false } && (f.Open || closedToo)).Distinct()
             .Select(f => (F: f, Members: f.GetFellowshipMembers())).Where(x => x.Members.Count is > 0 && x.Members.Count < Fellowship.MaxFellows)
             .OrderByDescending(x => x.Members.Count).ToList();
 
     private static void JoinLandblock(Player player, string word)
     {
         if (!CanStartOrJoin(player)) return;
-        var all = Joinable(Nearby(player));
+        var all = Joinable(Nearby(player), closedToo: true);
         // With a password, the ones it opens come first.
         var f = (word == "" ? null : all.FirstOrDefault(x => PasswordOf(x.F) == word).F) ?? all.FirstOrDefault(x => PasswordOf(x.F) is null).F;
-        if (f is not null) TryJoin(player, f, word);
-        else player.SendMessage(all.Count == 0 ? "There is no open fellowship nearby." : word == "" ? "The open fellowships nearby need a password." : "That is not the password.");
+        if (f is not null) TryJoin(player, f, word, nearby: true);
+        else player.SendMessage(all.Count == 0 ? "There is no fellowship nearby to join." : word == "" ? "The fellowships nearby need a password." : "That is not the password.");
     }
 
     private static void List(Player player)
@@ -268,7 +268,7 @@ public sealed class Mod : IHarmonyMod
         else
         {
             passwords.AddOrUpdate(f, word);
-            player.SendMessage($"The join password is \"{word}\". Never use your account password." + (f.Open ? "" : " The fellowship is closed, so no one can join with it until you use /fship open."));
+            player.SendMessage($"The join password is \"{word}\". Never use your account password." + (f.Open ? "" : " The fellowship is closed, so it only works for /fship joinlandblock until you use /fship open."));
         }
     }
 }

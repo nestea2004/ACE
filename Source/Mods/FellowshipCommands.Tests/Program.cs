@@ -170,7 +170,13 @@ Say(ann, "password key"); Say(dan, "create D"); Say(cat, "create Far");
 Say(bob, "joinlandblock wrong"); Check("joinlandblock: the largest needs a password, so the open one", "D (2)", In(bob)); Say(bob, "quit");
 Say(bob, "joinlandblock key"); Check("  with the password: that one", "A (3)", In(bob)); Say(bob, "quit");
 Say(dan, "disband"); Has("  only one with a password", "need a password", Say(bob, "joinlandblock")); Has("  wrong password", "not the password", Say(bob, "joinlandblock wrong"));
-Say(ann, "disband"); Has("  none nearby", "no open fellowship nearby", Say(bob, "joinlandblock"));
+Say(ann, "disband"); Has("  none nearby", "no fellowship nearby", Say(bob, "joinlandblock"));
+
+Say(ann, "create Shut"); Say(ann, "close"); Say(bob, "join Ann"); Check("closed: join by name refused", "none", In(bob));
+Say(bob, "joinlandblock"); Check("  joinlandblock gets in", "Shut (2)", In(bob)); Check("  still closed", false, ann.Fellowship.Open); Say(bob, "quit");
+Say(ann, "password key"); Say(bob, "joinlandblock"); Check("  not without its password", "none", In(bob)); Say(bob, "joinlandblock key"); Check("  with it", "Shut (2)", In(bob)); Say(bob, "quit");
+Say(ann, "password off"); ann.Fellowship.IsLocked = true; Say(bob, "joinlandblock"); Check("  not when locked by a quest", "none", In(bob)); ann.Fellowship.IsLocked = false;
+Say(cat, "joinlandblock"); Say(cat, "quit"); Say(cat, "joinlandblock"); Check("  not from elsewhere", "none", In(cat)); Say(ann, "disband");
 
 Clear(); ann = Someone("Ann"); Say(ann, "create Full");
 for (int i = 1; i <= 8; i++) Say(Someone($"P{i}"), "join Ann");
