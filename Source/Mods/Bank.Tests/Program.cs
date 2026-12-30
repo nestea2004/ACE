@@ -72,7 +72,7 @@ foreach (var m in new MethodBase[]
     AccessTools.Method(typeof(Container), "GetNumInventoryItemsOfWCID"), AccessTools.Method(typeof(Player), "HandleActionSellItem"), AccessTools.Method(typeof(Player), "GetNumCoinsDropped"),
     AccessTools.Constructor(typeof(ACE.Server.Network.GameEvent.Events.GameEventApproachVendor), [typeof(Session), typeof(Vendor), typeof(uint)]),
 }) Check($"patched {m.DeclaringType.Name}.{m.Name}", true, Patched(m));
-foreach (string c in new[] { "bank", "cash", "lum", "ddt" }) Check($"/{c}", 1, CommandManager.GetCommandByName(c).Count());
+foreach (string c in new[] { "b", "bank", "cash", "lum", "ddt" }) Check($"/{c}", 1, CommandManager.GetCommandByName(c).Count());
 
 // What needs the DAT files or the world is stood in for: how a stack shrinks, and giving the goods.
 var stub = new Harmony("bank.tests");
@@ -157,6 +157,32 @@ var d = Someone(1001, 9_000_000);
 Check("lost on death: half of what is held", 500, d.GetNumCoinsDropped()); Check("  bank untouched", 9_000_000, Cash(d));
 Check("  capped at the setting", 100_000, Someone(1_000_000, 0).GetNumCoinsDropped());
 
+var said = new List<string>();
+Stubs.Said = said;
+var player_send = AccessTools.GetDeclaredMethods(typeof(Player)).Where(m => m.Name == "SendMessage");
+foreach (var m in player_send) stub.Patch(m, new HarmonyMethod(typeof(Stubs), nameof(Stubs.Hear)));
+stub.Patch(AccessTools.Method(typeof(Player), "TryRemoveFromInventoryWithNetworking", [typeof(ObjectGuid), typeof(WorldObject).MakeByRefType(), typeof(Player.RemoveFromInventoryAction)]), new HarmonyMethod(typeof(Stubs), nameof(Stubs.Remove)));
+stub.Patch(AccessTools.Method(typeof(WorldObject), "Destroy"), new HarmonyMethod(typeof(Stubs), nameof(Stubs.Skip)));
+void Say(Player p, string line)
+{
+    said.Clear();
+    CommandManager.GetCommandByName("b").Single().Handler.DynamicInvoke(p.Session, line.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+    Console.WriteLine($"      /b {line}: {string.Join(" | ", said).Replace("\n", " / ")}");
+}
+var s = Someone(700, 300, tokens: 12, bankedTokens: 5);
+Say(s, "list"); Check("/b list says pyreals and tokens", true, said.Any(x => x.Contains("300 pyreals") && x.Contains("5 banked, 12 held")));
+Say(s, "d a'nekshay token 2"); Check("/b d with an amount", "7 banked, 10 held", $"{Tokens(s)} banked, {Held(s, Token)} held"); Check("  pyreals left alone", 700, Held(s, Pyreal));
+Say(s, "d a'nek"); Check("/b d item: all of it", "17 banked, 0 held", $"{Tokens(s)} banked, {Held(s, Token)} held");
+Say(s, "d sword"); Check("/b d something else: nothing moves", 17, Tokens(s));
+Say(s, "d cash 5"); Check("/b d cash with an amount: nothing moves", 300, Cash(s));
+s = Someone(700, 300, tokens: 12, bankedTokens: 5);
+s.SetProperty(PropertyInt64.AvailableLuminance, 1500); s.SetProperty(PropertyInt64.MaximumLuminance, 2000);
+long Lum(Player p) => p.GetProperty((PropertyInt64)39998) ?? 0;
+Say(s, "d"); Check("  luminance too", "1500 banked, 0 left", $"{Lum(s)} banked, {s.AvailableLuminance ?? 0} left"); Check("/b d: everything", "1000 cash, 17 tokens, 0 and 0 held", $"{Cash(s)} cash, {Tokens(s)} tokens, {Held(s, Pyreal)} and {Held(s, Token)} held");
+Say(s, "d"); Check("/b d again: nothing twice", "1000 cash, 17 tokens", $"{Cash(s)} cash, {Tokens(s)} tokens");
+Say(s, "w lum"); Check("/b w lum", "0 banked, 1500 held", $"{Lum(s)} banked, {s.AvailableLuminance} held");
+Say(s, "x"); Check("/b with something else: help", true, said.Any(x => x.Contains("/b d")));
+
 bank.Disable();
 Check("turned off: patches gone", false, Harmony.GetPatchInfo(spend)?.Prefixes.Any(x => x.owner.Contains("Bank")) ?? false);
 Console.WriteLine(failed == 0 ? "All right." : $"{failed} wrong.");
@@ -166,6 +192,9 @@ static class Stubs
 {
     public static uint Cost;
     public static int Given;
+    public static List<string> Said;
+    public static bool Hear(object[] __args) { Said.Add($"{__args[0]}"); return false; }
+    public static bool Remove(Player __instance, ObjectGuid objectGuid, ref bool __result) { __result = __instance.Inventory.Remove(objectGuid); return false; }
     public static bool Plenty(ref int __result) { __result = 100_000; return false; }
     public static bool Default(bool fallback, ref Property<bool> __result) { __result = new Property<bool>(fallback, ""); return false; }
     public static bool Skip() => false;

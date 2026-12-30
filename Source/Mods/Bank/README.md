@@ -1,6 +1,7 @@
 # Bank
 
-Players keep pyreals, luminance and chosen items on the character: `/cash`, `/lum`, `/bank` and `/ddt` (direct deposit).
+Players keep pyreals, luminance and chosen items on the character: `/cash`, `/lum`, `/bank` and `/ddt` (direct deposit),
+or for short `/b list`, `/b d [item [amount]]` and `/b w <item> [amount]`.
 Vendors take what is banked first. Settings are in `Settings.json`, made on the first start.
 
 Adapted from the Bank sample in [aquafir/ACE.BaseMod](https://github.com/aquafir/ACE.BaseMod) (AGPL-3.0, as this repository).

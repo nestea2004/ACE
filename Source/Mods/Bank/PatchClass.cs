@@ -109,6 +109,75 @@ public class PatchClass(BasicMod mod, string settingsName = "Settings.json") : B
         }
     }
 
+    private const string ShortUsage = "/b list: what you have banked.\n/b d: deposit everything the bank takes: pyreals, trade notes, items and luminance.\n"
+        + "/b d <item> [amount]: deposit all of one item, or some. Also /b d cash and /b d lum.\n/b w <item or note> [amount]: withdraw. Also /b w lum.";
+
+    /// <summary>Short forms over the other commands: /b list, /b d and /b w.</summary>
+    [CommandHandler("b", AccessLevel.Player, CommandHandlerFlag.RequiresWorld, "Your bank, for short.", "list | d [item [amount]] | w <item> [amount]")]
+    public static void HandleShort(Session session, params string[] parameters)
+    {
+        var player = session.Player;
+        if (player is null) return;
+
+        var verb = parameters.Length == 0 ? "list" : parameters[0].ToLowerInvariant();
+        var words = parameters.Skip(1).ToList();
+        string amount = null;
+        if (words.Count > 1 && (words[^1] == "*" || int.TryParse(words[^1], out _)))
+        {
+            amount = words[^1];
+            words.RemoveAt(words.Count - 1);
+        }
+        var name = string.Join(" ", words);
+        bool lum = name.ToLowerInvariant() is "lum" or "luminance";
+
+        switch (verb)
+        {
+            case "list" or "l":
+                var sb = new StringBuilder($"\nBanked: {player.GetCash():N0} pyreals, {player.GetBanked(Settings.LuminanceProperty):N0} luminance");
+                foreach (var item in Settings.Items)
+                {
+                    long banked = player.GetBanked(item.Prop);
+                    int held = player.GetNumInventoryItemsOfWCID(item.Id);
+                    if (banked != 0 || held != 0) sb.Append($"\n{item.Name}: {banked:N0} banked, {held:N0} held");
+                }
+                player.SendMessage($"{sb}");
+                return;
+
+            case "d" or "dep" or "deposit" when name == "":
+                HandleCash(session, "give");
+                foreach (var item in Settings.Items)
+                    if (player.GetNumInventoryItemsOfWCID(item.Id) is > 0 and var held)
+                        HandleDeposit(player, item, held);
+                if (player.AvailableLuminance > 0) HandleLum(session, "give");
+                return;
+
+            case "d" or "dep" or "deposit":
+                bool cash = name.ToLowerInvariant() is "cash" or "pyreal" or "pyreals";
+                if ((lum || cash) && amount is not null)
+                    player.SendMessage($"/b d {name} deposits all of it, so leave out the amount.");
+                else if (lum) HandleLum(session, "give");
+                else if (cash) HandleCash(session, "give");
+                else HandleBank(session, "give", name, amount ?? "*");
+                return;
+
+            case "w" or "with" or "withdraw" when name != "":
+                // An MMD can be banked as itself or as pyreals: its own count goes first.
+                bool banks = Settings.Items.Any(x => (x.Name.Equals(name, StringComparison.OrdinalIgnoreCase) || $"{x.Id}" == name) && player.GetBanked(x.Prop) > 0);
+                if (lum) HandleLum(session, "take");
+                else if (!banks && Settings.Currencies.Any(x => x.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    if (amount == "*") player.SendMessage("Say how many.");
+                    else HandleCash(session, "take", name, amount ?? "1");
+                }
+                else HandleBank(session, "take", name, amount ?? "1");
+                return;
+
+            default:
+                player.SendMessage(ShortUsage);
+                return;
+        }
+    }
+
     [CommandHandler("lum", AccessLevel.Player, CommandHandlerFlag.RequiresWorld)]
     public static void HandleLum(Session session, params string[] parameters)
     {
