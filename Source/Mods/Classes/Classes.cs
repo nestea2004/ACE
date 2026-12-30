@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 
 namespace Classes;
 
-public enum ClassId { None, Elementalist, Warlock }
+public enum ClassId { None, Elementalist, Warlock, Summoner, Ranger, BloodLord, Rogue, Guardian, TreasureHunter }
 
 public sealed record ClassInfo(ClassId Id, string Summary, Skill[] Skills, Func<int, string> Signature)
 {
@@ -28,6 +28,19 @@ public static class Tiers
         new(ClassId.Warlock, "Life drains leap to nearby monsters, and Fae fight for you.", new[] { Skill.LifeMagic, Skill.MagicDefense },
             t => $"health drains reach {Step(S.Warlock.Extra, t)} more monster{(Step(S.Warlock.Extra, t) == 1 ? "" : "s")} for {Percent(Climb(S.Warlock.Damage, t))}, "
                 + (t < S.Warlock.SecondFaeAtTier ? "one Fae" : "two Fae") + (t >= S.Warlock.QueenAtTier ? ", the Fae Queen" : "") + (t >= S.Warlock.ExtraMonsterAtTier ? ", Fae spells hit one more monster" : "")),
+        new(ClassId.Summoner, "Your pets hit harder, last longer and leave monsters vulnerable.", new[] { Skill.Summoning, Skill.LifeMagic },
+            t => $"pets deal {Percent(Climb(S.Summoner.PetDamage, t))} more damage and resist {Percent(Climb(S.Summoner.PetResist, t))} more, "
+                + $"and with Life Magic specialized {Percent(Climb(S.Summoner.VulnerabilityChance, t))} of their hits leave a vulnerability"),
+        new(ClassId.Ranger, "Arrows, bolts and thrown weapons split onto nearby monsters.", new[] { Skill.MissileWeapons, Skill.MissileDefense },
+            t => $"missiles hit {Step(S.Ranger.Extra, t)} more monsters for {Percent(Climb(S.Ranger.Damage, t))} damage"),
+        new(ClassId.BloodLord, "One-handed swings sweep through nearby monsters, and all melee damage heals you.", new[] { Skill.HeavyWeapons, Skill.MagicDefense },
+            t => $"swings hit {Step(S.BloodLord.Extra, t)} more monster{(Step(S.BloodLord.Extra, t) == 1 ? "" : "s")} for {Percent(Climb(S.BloodLord.Damage, t))}, and heal {Percent(Climb(S.BloodLord.Heal, t))} of melee damage"),
+        new(ClassId.Rogue, "Faster attacks with finesse weapons, and every critical hit is a sneak attack.", new[] { Skill.FinesseWeapons, Skill.DualWield },
+            t => $"{Percent(Climb(S.Rogue.AttackSpeed, t))} faster attacks, and critical hits deal {Percent(Climb(S.Rogue.SneakOnCritical, t))} more"),
+        new(ClassId.Guardian, "Takes less damage, holds monsters' attention, and strikes back.", new[] { Skill.Shield, Skill.MeleeDefense },
+            t => $"{Percent(Climb(S.Guardian.Resist, t))} less damage from monsters, {Percent(Climb(S.Guardian.HoldChance, t))} chance to hold them, and {Percent(Climb(S.Guardian.Thorns, t))} of melee damage returned"),
+        new(ClassId.TreasureHunter, "More luminance, and extra loot.", Array.Empty<Skill>(),
+            t => $"{Percent(Climb(S.TreasureHunter.Luminance, t))} more luminance, and a {Percent(Climb(S.TreasureHunter.ExtraItemChance, t))} chance of an extra item from each kill"),
     };
 
     public static ClassInfo Info(ClassId id) => All.FirstOrDefault(x => x.Id == id);

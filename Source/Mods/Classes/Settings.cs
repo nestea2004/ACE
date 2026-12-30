@@ -33,6 +33,13 @@ public sealed class Settings
     public TrainerSettings Trainers { get; set; } = new();
     public ElementalistSettings Elementalist { get; set; } = new();
     public WarlockSettings Warlock { get; set; } = new();
+    public PetSettings Pets { get; set; } = new();
+    public SummonerSettings Summoner { get; set; } = new();
+    public RangerSettings Ranger { get; set; } = new();
+    public BloodLordSettings BloodLord { get; set; } = new();
+    public RogueSettings Rogue { get; set; } = new();
+    public GuardianSettings Guardian { get; set; } = new();
+    public TreasureHunterSettings TreasureHunter { get; set; } = new();
 }
 
 public sealed class TrainerSettings

@@ -57,4 +57,17 @@ public static class Splash
         }
         finally { Spreading = false; }
     }
+
+    /// <summary>The same blow or arrow, rolled against each monster by the server's own rules.</summary>
+    public static void Weapon(Player player, Creature struck, WorldObject damageSource, int count, float share, float range)
+    {
+        if (Spreading) return;
+        Spreading = true;
+        Share = share;
+        try
+        {
+            foreach (var monster in Nearby(player, struck, range, count)) player.DamageTarget(monster, damageSource);
+        }
+        finally { Spreading = false; Share = null; }
+    }
 }

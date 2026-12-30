@@ -19,3 +19,4 @@ global using HarmonyLib;
 global using Position = ACE.Entity.Position;
 global using Spell = ACE.Server.Entity.Spell;
 global using ACE.Server.Factories.Tables;
+global using ACE.Server.Factories.Enum;

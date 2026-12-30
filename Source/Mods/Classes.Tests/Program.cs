@@ -88,7 +88,7 @@ foreach (var m in new MethodBase[]
 }) Check($"{m.DeclaringType.Name}.{m.Name} shows the class's bonus", 1, PatchProcessor.GetCurrentInstructions(m).Count(x => x.operand is MethodInfo { Name: "Shown" }));
 
 var stub = new Harmony("classes.tests");
-void Stub(MethodBase what, string with) => stub.Patch(what, new HarmonyMethod(typeof(Stubs), with) { priority = Priority.First });
+void Stub(MethodBase what, string with) => stub.Patch(what, new HarmonyMethod(typeof(Stubs), with) { priority = Priority.Last });
 Stub(AccessTools.Method(typeof(ModManager), "Log"), nameof(Stubs.Fault));
 Stub(AccessTools.Method(typeof(Player), "SendMessage"), nameof(Stubs.Hear));
 Stub(AccessTools.Method(typeof(Player), "TryConsumeFromInventoryWithNetworking", [typeof(WorldObject), typeof(int)]), nameof(Stubs.Consume));
@@ -266,6 +266,54 @@ var held = Monster(); held.IsAwake = true; held.AttackTarget = w; held.Tolerance
 Hold.Take(held, ember, 10); Check("held at once", true, held.AttackTarget == ember);
 Check("  and counted", true, Hold.IsHeld(held));
 
+// Weapons. A hit always does 100 here.
+Stub(AccessTools.Method(typeof(DamageEvent), "CalculateDamage"), nameof(Stubs.Weigh));
+Stub(AccessTools.Method(typeof(Player), "DamageTarget"), nameof(Stubs.Strike));
+Stub(AccessTools.Method(typeof(Creature), "GetAnimSpeed"), nameof(Stubs.Speed));
+Stub(AccessTools.Method(typeof(Creature), "GetEquippedMeleeWeapon"), nameof(Stubs.Wielded));
+Stub(AccessTools.Method(typeof(WorldObject), "HandleCastSpell"), nameof(Stubs.PetSpell));
+Stub(AccessTools.Method(typeof(Fae), "Heal"), nameof(Stubs.Healed));
+Creature Full() => new(Fae.Looks(FaeKind.Ember, 1, 2500), new ObjectGuid(next++));
+Stubs.Around = Enumerable.Range(0, 8).Select(_ => Full()).ToList();
+var arrow = Make<GenericObject>(4); var sword = Make<MeleeWeapon>(5);
+string Hit(Player p, bool missile) { Stubs.Hits.Clear(); Stubs.Heals = 0; arrow.ProjectileSource = p; p.DamageTarget(Full(), missile ? arrow : sword); return string.Join(" ", Stubs.Hits); }
+Check("Ranger tier 1", "100 50 50", Hit(Is(ClassId.Ranger, 1), true));
+Check("Ranger tier 20", "100 100 100 100 100 100 100", Hit(Is(ClassId.Ranger, 20), true));
+Check("  a sword doesn't split", "100", Hit(Is(ClassId.Ranger, 20), false));
+Check("Blood Lord tier 5", "100 60 60", Hit(Is(ClassId.BloodLord, 5), false)); Near("  heals 4% of 220", 8.8, Stubs.Heals);
+Check("  arrows don't", "100", Hit(Is(ClassId.BloodLord, 5), true)); Near("  nor heal", 0, Stubs.Heals);
+Check("no class", "100", Hit(Someone(275), true));
+var rogue = Is(ClassId.Rogue, 20);
+sword.WeaponSkill = Skill.FinesseWeapons; Stubs.Weapon = sword; Near("Rogue is faster", 1.5, rogue.GetAnimSpeed()); Stubs.BaseSpeed = 2.5f; Near("  up to 3", 3, rogue.GetAnimSpeed()); Stubs.BaseSpeed = 1;
+Near("  others aren't", 1, Is(ClassId.BloodLord, 20).GetAnimSpeed());
+Check("  plain hit", "100", Hit(rogue, false)); Stubs.Critical = true; Check("  critical hit", "130", Hit(rogue, false)); Check("  shown as a sneak attack", true, Stubs.Last.AttackConditions.HasFlag(AttackConditions.SneakAttack)); Stubs.Critical = false;
+sword.WeaponSkill = Skill.HeavyWeapons; Near("  not with a heavy weapon", 1, rogue.GetAnimSpeed());
+
+// Pets and Guardians.
+Near("pet, one attacker", 0.25, Summoner.Resist(1, 0)); Near("  three", 0.35, Summoner.Resist(3, 0)); Near("  ten", 0.5, Summoner.Resist(10, 0)); Near("  ten on a tier 20 Summoner's", 0.6, Summoner.Resist(10, 0.1f));
+float Blow(Creature by, Creature on) => DamageEvent.CalculateDamage(by, on, null).Damage;
+var pet = Make<CombatPet>(6); pet.P_PetOwner = Someone(275);
+Near("anyone's pet takes 25% less", 75, Blow(Monster(), pet)); Near("  and hits as before", 100, Blow(pet, Monster()));
+pet.P_PetOwner = Is(ClassId.Summoner, 20); Stubs.PetSpells.Clear();
+Near("a tier 20 Summoner's takes 35% less", 65, Blow(Monster(), pet)); Near("  and hits 50% harder", 150, Blow(pet, Monster()));
+for (int i = 0; i < 2000; i++) Blow(pet, Monster());
+Check($"  vulnerability on about 30% ({Stubs.PetSpells.Count / 20.0}%)", true, Stubs.PetSpells.Count is > 500 and < 700); Check("  matching the hit", "BladeVulnerabilityOther8", string.Join(",", Stubs.PetSpells.Distinct()));
+pet.P_PetOwner.Skills[Skill.LifeMagic].PropertiesSkill.SAC = SkillAdvancementClass.Trained; Stubs.PetSpells.Clear(); for (int i = 0; i < 100; i++) Blow(pet, Monster());
+Check("  none with Life Magic only trained", 0, Stubs.PetSpells.Count);
+var guard = Is(ClassId.Guardian, 20); AccessTools.Property(typeof(WorldObject), "PhysicsObj").SetValue(guard, RuntimeHelpers.GetUninitializedObject(typeof(ACE.Server.Physics.PhysicsObj)));
+guard.Biota.PropertiesAttribute2nd = new Dictionary<PropertyAttribute2nd, PropertiesAttribute2nd>(); guard.Vitals[PropertyAttribute2nd.MaxHealth] = new CreatureVital(guard, PropertyAttribute2nd.MaxHealth); guard.Vitals[PropertyAttribute2nd.MaxHealth].Current = 100;
+var foe = Monster(); foe.IsAwake = true; foe.Tolerance = 0; foe.AttackTarget = w;
+Near("tier 20 Guardian takes 20% less", 80, Blow(foe, guard)); Check("  and holds the attacker", true, foe.AttackTarget == guard);
+Near("others take it all", 100, Blow(Monster(), Is(ClassId.Ranger, 20))); Near("player against player is untouched", 100, Blow(rogue, guard));
+var fire = Bolt(Monster(), DamageType.Fire); Stubs.Hits.Clear(); fire.DamageTarget(guard, 200, false, false, false); fire.DamageTarget(pet, 200, false, false, false);
+Check("spells on the Guardian and on a Summoner's pet", "160 130", string.Join(" ", Stubs.Hits));
+
+// Treasure Hunter.
+var hunter = Is(ClassId.TreasureHunter, 20); hunter.AvailableLuminance = 0;
+hunter.AddLuminance(1000, XpType.Kill); Check("50% more luminance", 1500, hunter.AvailableLuminance);
+hunter.AddLuminance(1000, XpType.Admin); Check("  not on what the bank hands back", 2500, hunter.AvailableLuminance);
+foreach (var c in Tiers.All) Console.WriteLine($"     {Class(Is(c.Id, 20), "info")}\n     {Class(Is(c.Id, 7), "")}");
+
 //MORE
 
 Check("faults", 0, Stubs.Faults);
@@ -303,6 +351,17 @@ static class Stubs
         AccessTools.Property(typeof(ACE.DatLoader.Entity.SpellBase), "MetaSpellId").SetValue(__instance._spellBase, spellID);
         return false;
     }
+    public static bool Critical;
+    public static DamageEvent Last;
+    public static float Heals, BaseSpeed = 1;
+    public static WorldObject Weapon;
+    public static readonly List<string> PetSpells = new();
+    public static bool Weigh(ref DamageEvent __result) { __result = Last = new DamageEvent { Damage = 100, IsCritical = Critical, SneakAttackMod = 1, CombatType = CombatType.Melee, DamageType = DamageType.Slash }; return false; }
+    public static bool Strike(Player __instance, Creature target, WorldObject damageSource, ref DamageEvent __result) { __result = DamageEvent.CalculateDamage(__instance, target, damageSource); Hits.Add((int)Math.Round(__result.Damage)); return false; }
+    public static bool Speed(ref float __result) { __result = BaseSpeed; return false; }
+    public static bool Wielded(ref WorldObject __result) { __result = Weapon; return false; }
+    public static bool PetSpell(Spell spell, ref bool __result) { PetSpells.Add($"{(SpellId)spell.Id}"); __result = true; return false; }
+    public static bool Healed(float amount) { Heals += amount; return false; }
     public static bool Consume(Player __instance, WorldObject item, int amount, ref bool __result)
     {
         int left = (item.StackSize ?? 1) - amount;
