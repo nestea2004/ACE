@@ -57,7 +57,7 @@ Session NewSession(AccessLevel characterLevel=AccessLevel.Player, AccessLevel ac
 }
 var player=NewSession(AccessLevel.Admin,AccessLevel.Admin);
 var second=NewSession();
-var packets=(ConcurrentQueue<ServerPacket>)typeof(NetworkSession).GetField("packetQueue",Private)!.GetValue(player.Network)!;
+var packets=(ConcurrentQueue<WirePacket>)typeof(NetworkSession).GetField("packetQueue",Private)!.GetValue(player.Network)!;
 var guardedCommands=new[]{"/weather","/weather clear","/weather status","/weather reset","/weather set day",
     "/time","/time set day","/TiMe SeT night","/time reset","@TIME status",
     "/timelapse","/timelapse 100","/timelapse status","/timelapse stop","/timelapse reset"};
@@ -88,7 +88,7 @@ foreach(var name in new[]{"weather","timelapse"})
 {
     var handler=CommandManager.GetCommandByName(name).Single();
     ((CommandHandler)handler.Handler)(second,new[]{name=="weather"?"rainy":"100"});
-    var queue=(ConcurrentQueue<ServerPacket>)typeof(NetworkSession).GetField("packetQueue",Private)!.GetValue(second.Network)!;
+    var queue=(ConcurrentQueue<WirePacket>)typeof(NetworkSession).GetField("packetQueue",Private)!.GetValue(second.Network)!;
     Require(queue.IsEmpty,"direct invocation cannot set a non-admin clock");
 }
 void Command(string text)
@@ -101,8 +101,8 @@ void Command(string text)
 double Pop()
 {
     Require(packets.TryDequeue(out var p),"Immediate update missing");
-    Require(p!.Header.Flags==(PacketHeaderFlags.EncryptedChecksum|PacketHeaderFlags.TimeSync) && p.Data.Length==8,"invalid immediate packet");
-    return BitConverter.ToDouble(p.Data.ToArray());
+    Require(p!.Flags==(PacketHeaderFlags.EncryptedChecksum|PacketHeaderFlags.TimeSync) && p.Data.Length==PacketHeader.HeaderSize+8,"invalid immediate packet");
+    return BitConverter.ToDouble(p.Data,PacketHeader.HeaderSize);
 }
 var region=DatManager.PortalDat.RegionDesc;
 (double phase,string weather,int group) Read(double ticks)
@@ -113,16 +113,16 @@ var region=DatManager.PortalDat.RegionDesc;
     int group=(int)(((ulong)hash*(uint)region.SkyInfo.DayGroups.Count)>>32);
     return (date-day,region.SkyInfo.DayGroups[group].DayName,group);
 }
-ServerPacket Periodic(Session who,bool ack,bool sync)
+byte[] Periodic(Session who,bool ack,bool sync)
 {
-    var bundleType=typeof(NetworkSession).Assembly.GetType("ACE.Server.Network.NetworkBundle",true)!;
-    object bundle=Activator.CreateInstance(bundleType)!;
-    bundleType.GetProperty("TimeSync")!.SetValue(bundle,sync);
-    bundleType.GetProperty("SendAck")!.SetValue(bundle,ack);
-    bundleType.GetProperty("ClientTime")!.SetValue(bundle,120f);
-    var packet=new ServerPacket();
-    typeof(NetworkSession).GetMethod("WriteOptionalHeaders",Private)!.Invoke(who.Network,new object[]{bundle,packet});
-    return packet;
+    // ClientTimeReceived is long ago and fixed, so clear the echo's holding time: it differs from call to call.
+    var bundle=new NetworkBundle {TimeSync=sync,SendAck=ack,ClientTime=120f};
+    var buffer=new byte[64];
+    var flags=PacketHeaderFlags.EncryptedChecksum;
+    int size=typeof(NetworkSession).GetMethod("WriteOptionalHeaders",Private)!
+        .CreateDelegate<WriteOptionalHeaders>(who.Network)(bundle,buffer,ref flags);
+    Array.Clear(buffer,size-sizeof(float),sizeof(float));
+    return buffer[..size];
 }
 double now=Timers.PortalYearTicks;
 foreach (string preset in new[]{"clear","sunny","cloudy","rainy"})
@@ -142,12 +142,12 @@ foreach (string preset in new[]{"clear","sunny","cloudy","rainy"})
         }
         foreach(bool ack in new[]{true,false})
         {
-            var body=Periodic(player,ack,true).Data.ToArray();
-            var other=Periodic(second,ack,true).Data.ToArray();
+            var body=Periodic(player,ack,true);
+            var other=Periodic(second,ack,true);
             int offset=ack?4:0;
             Require(BitConverter.ToDouble(body,offset)==target && BitConverter.ToDouble(other,offset)==now,"resync or second session");
             Require(body[..offset].SequenceEqual(other[..offset]) && body[(offset+8)..].SequenceEqual(other[(offset+8)..]),"ACK/echo fields");
-            Require(Periodic(player,ack,false).Data.ToArray().SequenceEqual(Periodic(second,ack,false).Data.ToArray()),"non-time packet changed");
+            Require(Periodic(player,ack,false).SequenceEqual(Periodic(second,ack,false)),"non-time packet changed");
         }
     }
 }
@@ -157,7 +157,7 @@ Require(packets.IsEmpty,"invalid or status command changed time");
 foreach(var cmd in new[]{"/time reset","/weather reset"})
 {
     Command("/WeAtHeR RAIN"); Pop(); Command(cmd);
-    Require(Pop()==now && BitConverter.ToDouble(Periodic(player,false,true).Data.ToArray())==now,"reset");
+    Require(Pop()==now && BitConverter.ToDouble(Periodic(player,false,true))==now,"reset");
 }
 CommandManager.ParseCommand("/time",out string bare,out _);
 Require(bare=="time" && CommandManager.GetCommandByName(bare).Single()==stockTime,"native time handler");
@@ -167,7 +167,7 @@ Require(Timers.PortalYearTicks==now,"simulation clock modified");
 // transform outgoing samples, never advance the simulation or another session.
 var ticksProperty=typeof(Timers).GetProperty(nameof(Timers.PortalYearTicks))!;
 void Advance(double seconds) => ticksProperty.SetValue(null,Timers.PortalYearTicks+seconds);
-double Sample(Session who) => BitConverter.ToDouble(Periodic(who,false,true).Data.ToArray());
+double Sample(Session who) => BitConverter.ToDouble(Periodic(who,false,true));
 void Near(double actual,double expected,string label) => Require(Math.Abs(actual-expected)<1e-5,label);
 Command("/timelapse"); Near(Pop(),now,"timelapse starts without jump");
 Advance(10); Near(Sample(player),now+40,"four times elapsed time");
@@ -185,8 +185,8 @@ Near(Sample(player),duskStart+region.GameTime.DayLength*.2,"accelerated midnight
 Near(Read(Sample(player)).phase,.1,"next day night phase");
 foreach(bool ack in new[]{false,true})
 {
-    var body=Periodic(player,ack,true).Data.ToArray();
-    var other=Periodic(second,ack,true).Data.ToArray();
+    var body=Periodic(player,ack,true);
+    var other=Periodic(second,ack,true);
     int offset=ack?4:0;
     Require(body[..offset].SequenceEqual(other[..offset]) && body[(offset+8)..].SequenceEqual(other[(offset+8)..]),"timelapse preserves ACK and echo");
 }
@@ -243,6 +243,8 @@ module.Disable();
 Require(Authorize(NewSession(AccessLevel.Envoy),"/time",out _)==CommandHandlerResponse.Ok,"unload restores native time permissions");
 Require(!CommandManager.GetCommandByName("weather").Any() && CommandManager.GetCommandByName("time").Single()==stockTime,"unload");
 Require(!CommandManager.GetCommandByName("timelapse").Any(),"timelapse unload");
-Require(BitConverter.ToDouble(Periodic(player,false,true).Data.ToArray())==now,"unload clock");
+Require(BitConverter.ToDouble(Periodic(player,false,true))==now,"unload clock");
 Console.WriteLine("PASS: admin-character-only dispatch, non-admin roles and admin-account sudo rejected, aliases/status/stop/reset and direct-call checks; 16 forecasts/lighting pairs; fractional/custom/extreme rates; continuity, midnight, sync cadence, session isolation, ACK/echo preservation and mod load/unload.");
 return 0;
+
+delegate int WriteOptionalHeaders(NetworkBundle bundle,Span<byte> buffer,ref PacketHeaderFlags flags);

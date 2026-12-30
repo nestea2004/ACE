@@ -41,6 +41,11 @@ namespace ACE.Server.WorldObjects
         /// </summary>
         private WorldObjectInfo lastPlayerInfo { get; set; }
 
+        /// <summary>
+        /// Whether a CheckClose() is already waiting to run
+        /// </summary>
+        private bool closeCheckScheduled;
+
         public uint? AlternateCurrency
         {
             get => GetProperty(PropertyDataId.AlternateCurrency);
@@ -261,13 +266,7 @@ namespace ACE.Server.WorldObjects
             actionChain.AddAction(this, () => ApproachVendor(player, alreadyOpen ? VendorType.Undef : VendorType.Open));
             actionChain.EnqueueChain();
 
-            if (lastPlayerInfo == null)
-            {
-                var closeChain = new ActionChain();
-                closeChain.AddDelaySeconds(closeInterval);
-                closeChain.AddAction(this, CheckClose);
-                closeChain.EnqueueChain();
-            }
+            ScheduleCloseCheck();
 
             lastPlayerInfo = new WorldObjectInfo(player);
         }
@@ -336,6 +335,8 @@ namespace ACE.Server.WorldObjects
         /// </summary>
         public void CheckClose()
         {
+            closeCheckScheduled = false;
+
             if (lastPlayerInfo == null)
                 return;
 
@@ -361,6 +362,20 @@ namespace ACE.Server.WorldObjects
                 CloseForPlayer(lastPlayer);
                 return;
             }
+
+            ScheduleCloseCheck();
+        }
+
+        /// <summary>
+        /// Runs CheckClose() after closeInterval, unless one is already waiting:
+        /// a player can close the vendor and open it again before the check of the first visit has run.
+        /// </summary>
+        private void ScheduleCloseCheck()
+        {
+            if (closeCheckScheduled)
+                return;
+
+            closeCheckScheduled = true;
 
             var closeChain = new ActionChain();
             closeChain.AddDelaySeconds(closeInterval);

@@ -230,10 +230,26 @@ namespace ACE.Server.WorldObjects
         {
             var physicsObj = PhysicsObj;
 
-            if (physicsObj == null || !physicsObj.is_active())
+            if (physicsObj == null)
                 return false;
 
-            return (physicsObj.State & PhysicsState.Missile) != 0 || physicsObj.IsAnimating || physicsObj.InitialUpdates <= 1;
+            // A launched projectile is updated until its timeout, even after its physics stopped
+            if (IsLaunchedProjectile(physicsObj))
+                return true;
+
+            if (!physicsObj.is_active())
+                return false;
+
+            return (physicsObj.State & PhysicsState.Missile) != 0 || IsVRFallingDrop || physicsObj.IsAnimating || physicsObj.InitialUpdates <= 1;
+        }
+
+        /// <summary>
+        /// Whether this is a projectile that was fired, as opposed to ammunition that is worn, carried or lying in the world
+        /// </summary>
+        private bool IsLaunchedProjectile(PhysicsObj physicsObj)
+        {
+            return (physicsObj.State & PhysicsState.Missile) != 0 && (ProjectileSource != null || this is SpellProjectile)
+                && (WielderId ?? 0) == 0 && (ContainerId ?? 0) == 0;
         }
 
         /// <summary>
@@ -257,11 +273,12 @@ namespace ACE.Server.WorldObjects
             // TODO: We should exclude objects that never tick physics (Monsters)
             // TODO: Perhaps for objects that have a throttle (Creatures), we use a list and only iterate through the pending creatures
 
-            // Flight timeout must also run for inactive/stalled missiles. The old
-            // active check could bypass expiry indefinitely after physics stopped.
+            // Flight timeout must also run for launched missiles that are inactive/stalled. The
+            // old active check could bypass expiry indefinitely after physics stopped.
             if (PhysicsObj != null && (PhysicsObj.State & PhysicsState.Missile) != 0
                 && (WielderId ?? 0) == 0 && (ContainerId ?? 0) == 0
-                && physicsCreationTime + ProjectileTimeout <= PhysicsTimer.CurrentTime)
+                && physicsCreationTime + ProjectileTimeout <= PhysicsTimer.CurrentTime
+                && (PhysicsObj.is_active() || IsLaunchedProjectile(PhysicsObj)))
             {
                 PhysicsObj.set_active(false);
                 Destroy();
