@@ -38,7 +38,7 @@ var config = new MasterConfiguration();
 config.Server.ModsDirectory = Path.GetFullPath(args[0]);
 ConfigManager.Initialize(config);
 CommandManager.Initialize();
-const uint Pyreal = 273, Token = 44240, Sword = 351;
+const uint Pyreal = 273, Token = 44240, Sword = 351, Durable = 51954, Aged = 48746;
 const int CashProp = 39999, TokenProp = 40003;
 Weenie Kind(uint id, WeenieType type, string name, int max, int value) => DatabaseManager.World.weenieCache[id] = new Weenie
 {
@@ -53,6 +53,8 @@ foreach (string portal in Enumerable.Range(1, 5).SelectMany(i => new[] { $"porta
 Kind(Pyreal, WeenieType.Coin, "Pyreal", 25000, 1);
 Kind(Token, WeenieType.Stackable, "A'nekshay Token", 1000, 1);
 Kind(Sword, WeenieType.Generic, "Sword", 1, 1000);
+Kind(Durable, WeenieType.Key, "Durable Legendary Key", 1, 100000).PropertiesInt[PropertyInt.MaxStructure] = 10;
+Kind(Aged, WeenieType.Key, "Aged Legendary Key", 1, 10000).PropertiesInt[PropertyInt.MaxStructure] = 1;
 
 // As on a first start: the mod makes its own settings.
 File.Delete(Path.Combine(args[0], "Bank", "Settings.json"));
@@ -181,6 +183,24 @@ long Lum(Player p) => p.GetProperty((PropertyInt64)39998) ?? 0;
 Say(s, "d"); Check("  luminance too", "1500 banked, 0 left", $"{Lum(s)} banked, {s.AvailableLuminance ?? 0} left"); Check("/b d: everything", "1000 cash, 17 tokens, 0 and 0 held", $"{Cash(s)} cash, {Tokens(s)} tokens, {Held(s, Pyreal)} and {Held(s, Token)} held");
 Say(s, "d"); Check("/b d again: nothing twice", "1000 cash, 17 tokens", $"{Cash(s)} cash, {Tokens(s)} tokens");
 Say(s, "w lum"); Check("/b w lum", "0 banked, 1500 held", $"{Lum(s)} banked, {s.AvailableLuminance} held");
+s = Someone(0, 0);
+void Key(uint wcid, int uses) { var k = Make<Key>(wcid); k.Structure = (ushort)uses; s.Inventory[k.Guid] = k; }
+string InPack(uint wcid) => string.Join(",", s.Inventory.Values.Where(x => x.WeenieClassId == wcid).Select(x => x.Structure).OrderDescending());
+long Banked(int prop) => s.GetProperty((PropertyInt64)prop) ?? 0;
+Key(Durable, 10); Key(Durable, 4); Key(Durable, 9); Key(Aged, 1); Key(Aged, 1);
+Say(s, "d"); Check("/b d: keys by their uses", "23 and 2, none held", $"{Banked(40008)} and {Banked(40009)}, {(InPack(Durable) + InPack(Aged) == "" ? "none" : "some")} held");
+Say(s, "list");
+Stubs.Pack = true;
+stub.Patch(AccessTools.Method(typeof(ACE.Server.Factories.WorldObjectFactory), "CreateNewWorldObject", [typeof(uint)]), new HarmonyMethod(typeof(Stubs), nameof(Stubs.Create)));
+Stubs.Make = wcid => Make<Key>(wcid);
+Say(s, "w durable"); Check("/b w one: a full key", "10; 13 left", $"{InPack(Durable)}; {Banked(40008)} left");
+Say(s, "w durable 5"); Check("/b w more than there are: the last has the rest", "10,10,3; 0 left", $"{InPack(Durable)}; {Banked(40008)} left");
+Say(s, "w durable"); Check("/b w with none: nothing", "10,10,3", InPack(Durable));
+Say(s, "w aged *"); Check("/b w aged *", "1,1; 0 left", $"{InPack(Aged)}; {Banked(40009)} left");
+Say(s, "d durable 1"); Check("/b d one key", 2, Held(s, Durable));
+Stubs.Pack = false; long before = Banked(40008);
+Say(s, "w durable"); Check("/b w with a full pack: the bank keeps it", before, Banked(40008));
+
 Say(s, "x"); Check("/b with something else: help", true, said.Any(x => x.Contains("/b d")));
 
 bank.Disable();
@@ -201,7 +221,16 @@ static class Stubs
     public static bool No(ref bool __result) => __result = false;
     public static bool Yes(ref bool __result) { __result = true; return false; }
     public static bool Price(ref uint __result) { __result = Cost; return false; }
-    public static bool Give(ref bool __result) { Given++; __result = true; return false; }
+    public static bool Give(Player __instance, WorldObject item, ref bool __result)
+    {
+        Given++;
+        __result = Pack != false;
+        if (Pack == true) __instance.Inventory[item.Guid] = item;
+        return false;
+    }
+    public static bool? Pack; // true: goods go in the pack; false: it is full
+    public static Func<uint, WorldObject> Make;
+    public static bool Create(uint weenieClassId, ref WorldObject __result) { __result = Make(weenieClassId); return false; }
     public static bool Consume(Player __instance, WorldObject item, int amount, ref bool __result)
     {
         int left = (item.StackSize ?? 1) - amount;

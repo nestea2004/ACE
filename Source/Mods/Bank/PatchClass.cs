@@ -71,13 +71,20 @@ public class PatchClass(BasicMod mod, string settingsName = "Settings.json") : B
 
             //Try to parse weenie
             var query = int.TryParse(name, out var wcid) ?
-                Settings.Items.Where(x => x.Id == wcid) :
-                Settings.Items.Where(x => x.Name.StartsWith(name, StringComparison.OrdinalIgnoreCase));
+                Settings.Items.Concat(Settings.Keys).Where(x => x.Id == wcid) :
+                Settings.Items.Concat(Settings.Keys).Where(x => x.Name.StartsWith(name, StringComparison.OrdinalIgnoreCase));
 
             var item = query.FirstOrDefault();
             if (item is null)
             {
                 player.SendMessage($"Unable to find matching item: {name}");
+                return;
+            }
+
+            if (Settings.Keys.Contains(item))
+            {
+                if (verb == Transaction.Take) Keys.Withdraw(player, item, amount);
+                else Keys.Deposit(player, item, amount);
                 return;
             }
 
@@ -103,13 +110,15 @@ public class PatchClass(BasicMod mod, string settingsName = "Settings.json") : B
                 var sb = new StringBuilder("\nBanked items:");
                 foreach (var item in Settings.Items)
                     sb.Append($"\n{item.Name} (WCID={item.Id}):\n  {player.GetBanked(item.Prop)} banked, {player.GetNumInventoryItemsOfWCID(item.Id)} held");
+                foreach (var key in Settings.Keys)
+                    sb.Append($"\n{key.Name} (WCID={key.Id}):\n  {Keys.Describe(player, key)}");
 
                 player.SendMessage($"{sb}");
                 break;
         }
     }
 
-    private const string ShortUsage = "/b list: what you have banked.\n/b d: deposit everything the bank takes: pyreals, trade notes, items and luminance.\n"
+    private const string ShortUsage = "/b list: what you have banked.\n/b d: deposit everything the bank takes: pyreals, trade notes, items, keys and luminance.\n"
         + "/b d <item> [amount]: deposit all of one item, or some. Also /b d cash and /b d lum.\n/b w <item or note> [amount]: withdraw. Also /b w lum.";
 
     /// <summary>Short forms over the other commands: /b list, /b d and /b w.</summary>
@@ -140,6 +149,9 @@ public class PatchClass(BasicMod mod, string settingsName = "Settings.json") : B
                     int held = player.GetNumInventoryItemsOfWCID(item.Id);
                     if (banked != 0 || held != 0) sb.Append($"\n{item.Name}: {banked:N0} banked, {held:N0} held");
                 }
+                foreach (var key in Settings.Keys)
+                    if (player.GetBanked(key.Prop) != 0 || player.GetNumInventoryItemsOfWCID(key.Id) != 0)
+                        sb.Append($"\n{key.Name}: {Keys.Describe(player, key)}");
                 player.SendMessage($"{sb}");
                 return;
 
@@ -148,6 +160,9 @@ public class PatchClass(BasicMod mod, string settingsName = "Settings.json") : B
                 foreach (var item in Settings.Items)
                     if (player.GetNumInventoryItemsOfWCID(item.Id) is > 0 and var held)
                         HandleDeposit(player, item, held);
+                foreach (var key in Settings.Keys)
+                    if (player.GetNumInventoryItemsOfWCID(key.Id) > 0)
+                        Keys.Deposit(player, key, int.MaxValue);
                 if (player.AvailableLuminance > 0) HandleLum(session, "give");
                 return;
 

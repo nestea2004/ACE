@@ -24,6 +24,12 @@ public class Settings
         new ("Ancient Mhoire Coin", 35383, 40006),
         new ("Promissory Note", 43901, 40007),
     };
+    /// <summary>Items with a limited number of uses. The bank counts their uses, not the items, so a part-used one keeps what it has left.</summary>
+    public List<BankItem> Keys { get; set; } = new()
+    {
+        new ("Durable Legendary Key", 51954, 40008),
+        new ("Aged Legendary Key", 48746, 40009),
+    };
     //Reduces amount to a cap
     public bool ExcessSetToMax { get; set; } = true;
 
