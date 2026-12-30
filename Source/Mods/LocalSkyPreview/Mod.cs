@@ -92,12 +92,13 @@ public sealed class Mod : IHarmonyMod
     [HarmonyPatch(typeof(NetworkSession), "WriteOptionalHeaders")]
     private static class PeriodicClock
     {
-        static void Postfix(NetworkSession __instance, ServerPacket packet)
+        // Harmony matches these to the server method's parameters by name.
+        static void Postfix(NetworkSession __instance, Span<byte> buffer, PacketHeaderFlags flags)
         {
-            if (!packet.Header.HasFlag(PacketHeaderFlags.TimeSync) || !previews.TryGetValue(__instance, out var preview))
+            if ((flags & PacketHeaderFlags.TimeSync) == 0 || !previews.TryGetValue(__instance, out var preview))
                 return;
-            int offset = packet.Header.HasFlag(PacketHeaderFlags.AckSequence) ? sizeof(uint) : 0;
-            var timestamp = packet.Data.GetBuffer().AsSpan(offset, sizeof(double));
+            int offset = (flags & PacketHeaderFlags.AckSequence) != 0 ? sizeof(uint) : 0;
+            var timestamp = buffer.Slice(offset, sizeof(double));
             BinaryPrimitives.WriteDoubleLittleEndian(timestamp, preview.At(BinaryPrimitives.ReadDoubleLittleEndian(timestamp)));
         }
     }

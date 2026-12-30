@@ -26,7 +26,7 @@ namespace ACE.Server.WorldObjects
         private DateTime vrLastAim;
         private float vrRecoveryDuration;
         private uint vrSequence;
-        private DateTime vrNextAttack, vrLastHello, vrLastRejection, vrLastSpellProfile;
+        private DateTime vrLastHello, vrLastRejection, vrLastSpellProfile;
 
         private void RejectVRCombat(VRCombatRequest r, string reason)
         {
@@ -151,7 +151,7 @@ namespace ACE.Server.WorldObjects
             }
             if (IsBusy || IsJumping) { RejectVRCombat(r, IsJumping ? "Land before attacking." : "Not ready to attack yet."); return; }
             if (r.Kind == 1) { CastVRSpell(r); return; }
-            if (Attacking || now < vrNextAttack || now < NextRefillTime)
+            if (Attacking || now < NextRefillTime)
             {
                 if ((r.Kind == 2 || r.Kind == 3) && vrRecoverySubscribed) SendVRRecovery(r, now);
                 else RejectVRCombat(r, "Your weapon is recovering. Swing or release again when ready.");
@@ -188,8 +188,7 @@ namespace ACE.Server.WorldObjects
         private void SendVRRecovery(VRCombatRequest r, DateTime now)
         {
             if (!vrRecoverySubscribed) return;
-            var ready = vrNextAttack > NextRefillTime ? vrNextAttack : NextRefillTime;
-            var remaining = (float)Math.Clamp((ready - now).TotalSeconds, 0, 60);
+            var remaining = (float)Math.Clamp((NextRefillTime - now).TotalSeconds, 0, 60);
             Session.Network.EnqueueSend(new GameEventVRRecovery(Session, r.Sequence, r.Teleport,
                 remaining, Math.Clamp(Math.Max(remaining, vrRecoveryDuration), .001f, 60f)));
         }
@@ -284,7 +283,8 @@ namespace ACE.Server.WorldObjects
             var motion = GetSwingAnimation(unarmed);
             var duration = MotionTable.GetAnimationLength(MotionTableId, CurrentMotionState.Stance, motion, GetAnimSpeed());
             vrRecoveryDuration = Math.Max(.35f, duration + PowerLevel * (IsDualWieldAttack ? .8f : 1f));
-            vrNextAttack = now.AddSeconds(vrRecoveryDuration);
+            // Shared with desktop attacks, so that neither kind can skip the other's recovery.
+            NextRefillTime = now.AddSeconds(vrRecoveryDuration);
             SendVRRecovery(r, now);
             // No sticky charge, rotate-to-target or repeat loop for physical swings.
             EnqueueBroadcastMotion(new Motion(this, motion, GetAnimSpeed()));
@@ -339,7 +339,7 @@ namespace ACE.Server.WorldObjects
             // Consume first: the last arrow must never be reattached by a queued reload.
             var reload = weapon.IsAmmoLauncher && GetEquippedMissileWeapon() != null && GetEquippedAmmo() != null ? ReloadMissileAmmo() : 0;
             vrRecoveryDuration = (float)Math.Max(.5, reload + AccuracyLevel);
-            vrNextAttack = now.AddSeconds(vrRecoveryDuration);
+            NextRefillTime = now.AddSeconds(vrRecoveryDuration);
             SendVRRecovery(r, now);
             if (GetEquippedMissileWeapon() == null || (weapon.IsAmmoLauncher && GetEquippedAmmo() == null))
                 SetCombatMode(CombatMode.NonCombat);

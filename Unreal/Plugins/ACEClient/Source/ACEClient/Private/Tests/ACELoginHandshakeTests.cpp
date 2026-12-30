@@ -219,6 +219,30 @@ bool FACELoginHandshakeTest::RunTest(const FString&)
     Deliver(Success, Handshake);
     TestTrue(TEXT("Duplicate handshake cannot reset authenticated state"), Success.GetState() == EACESessionState::CharacterSelect);
 
+    // Every truncation and any false count is refused without reading past the message.
+    auto RefusesRoster = [](const TArray<uint8>& Message)
+    {
+        FACESession Session;
+        Session.State = EACESessionState::AwaitCharacterList;
+        Session.HandleGameMessage(Message);
+        return Session.GetState() == EACESessionState::Failed && Session.Characters.IsEmpty()
+            && Session.GetConnectionError().Contains(TEXT("character list"));
+    };
+    // The account name ends the message: 2 length bytes, 15 characters, 3 padding bytes.
+    for (int32 Size = 4; Size < List.GetData().Num() - 3; ++Size)
+        TestTrue(FString::Printf(TEXT("Character list cut to %d bytes is refused"), Size),
+            RefusesRoster(TArray<uint8>(List.GetData().GetData(), Size)));
+    for (uint32 Count : {2u, 0x7FFFFFFFu, 0xFFFFFFFFu})
+    {
+        TArray<uint8> False = List.GetData();
+        for (int32 I = 0; I < 4; ++I) False[8 + I] = uint8(Count >> (I * 8));
+        TestTrue(TEXT("False character count is refused"), RefusesRoster(False));
+    }
+    FACEBinaryWriter EmptyCreate; EmptyCreate.WriteUInt32(ACEOpcode::PlayerCreate);
+    FACESession NoPlayer; NoPlayer.PlayerGuid = 1234;
+    NoPlayer.HandleGameMessage(EmptyCreate.GetData());
+    TestEqual(TEXT("Player creation without an ID is ignored"), NoPlayer.PlayerGuid, 1234);
+
     // A lost roster after character logoff recovers through one new login handshake.
     Success.State = EACESessionState::InWorld;
     Success.Creds = Login;

@@ -113,6 +113,20 @@ bool FACEPluginVMTest::RunTest(const FString&)
     FACEPluginVM IgnoredCheckpoint;
     IgnoredCheckpoint.Load(TEXT("return function() while true do workavailable() end end"),Error);
     TestFalse(TEXT("Polling checkpoint does not extend hard quota"),IgnoredCheckpoint.Step(Empty,Empty,Intent,Error));
+    // The instruction hook cannot interrupt a loop inside the native library.
+    for(const TCHAR* Call:{TEXT("table.move({},1,1<<62,2)"),TEXT("table.move({},math.mininteger,-1,1)"),
+        TEXT("for i=1,1000 do table.move({},1,100000,2) end"),TEXT("for i=1,1000 do string.rep('a',1000000) end")})
+    {
+        FACEPluginVM Native;
+        TestFalse(FString::Printf(TEXT("Native loop is charged to the quota: %s"),Call),Native.Load(FString(Call)+TEXT(" return function() end"),Error));
+        TestTrue(TEXT("Native loop reports the instruction quota"),Error.Contains(TEXT("instruction budget")));
+    }
+    FACEPluginVM RepeatedNative;
+    const double RepeatedStart=FPlatformTime::Seconds();
+    TestFalse(TEXT("Repeated large native calls are interrupted"),RepeatedNative.Load(TEXT("local s=('a'):rep(1000000); for i=1,3 do s=s..s end; while true do s:upper() end"),Error));
+    TestTrue(TEXT("Repeated native calls stop within seconds"),FPlatformTime::Seconds()-RepeatedStart<10.);
+    FACEPluginVM NativeResults;
+    TestTrue(TEXT("Bounded natives keep their results"),NativeResults.Load(TEXT("assert((''):rep(1<<62)=='' and ('ab'):rep(3,'-')=='ab-ab-ab' and ('x'):rep(0)=='' and ('x'):rep(-1)==''); local t=table.move({1,2,3},1,3,2); assert(#t==4 and t[1]==1 and t[2]==1 and t[4]==3); local d={}; assert(table.move({7,8},1,2,1,d)==d and d[2]==8); assert(#table.move({5},1,0,1)==1); return function() end"),Error));
     FACEPluginVM Allocation;
     TestFalse(TEXT("Oversized allocation fails without killing host"),Allocation.Load(TEXT("local s=string.rep('a',64000000); return function() end"),Error));
     FACEPluginVM TickAllocation;

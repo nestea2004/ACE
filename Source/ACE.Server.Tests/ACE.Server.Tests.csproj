@@ -27,6 +27,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ACE.Server\ACE.Server.csproj" />
+    <!-- The mod patches private server methods by name, so building the server alone cannot show that it still fits -->
+    <ProjectReference Include="..\Mods\LocalSkyPreview\LocalSkyPreview.csproj" />
   </ItemGroup>
 
     <ItemGroup>

@@ -180,6 +180,14 @@ bool FACECharacterTitlesTest::RunTest(const FString&)
     TestFalse(TEXT("Empty roster hides the scrollbar"),Get(TEXT("CharacterTitle_ListBox_Scrollbar"))->bVisible);
     TestTrue(TEXT("No hidden stale rows retain selection artwork"),!Binder->TitleRowElements.ContainsByPredicate([](const auto& Row){return Row->bVisible;}));
     TestTrue(TEXT("No title cannot be submitted"),Button->bGhosted);
+    // A count larger than the message must not reserve memory or replace the known titles.
+    for (uint32 Count:{2u,0x7FFFFFFFu,0xFFFFFFFFu})
+    {
+        const auto Known=Session.CharacterTitleIds; const uint32 Display=Session.DisplayTitleId;
+        FACEBinaryWriter False;False.WriteUInt32(1);False.WriteUInt32(86);False.WriteUInt32(Count);False.WriteUInt32(765);
+        FACEBinaryReader FalseReader(False.GetData());Session.HandleCharacterTitle(FalseReader);
+        TestTrue(TEXT("False title count leaves the titles unchanged"),Session.CharacterTitleIds==Known && Session.DisplayTitleId==Display);
+    }
     for (uint32 Id:{765u,999999u})
     {
         FACEBinaryWriter Award;Award.WriteUInt32(Id);Award.WriteUInt32(0);

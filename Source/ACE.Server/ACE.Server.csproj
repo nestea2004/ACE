@@ -305,6 +305,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="ACE.Server.Tests" />
+    <InternalsVisibleTo Include="LocalSkyPreview.Tests" />
   </ItemGroup>
 
 </Project>

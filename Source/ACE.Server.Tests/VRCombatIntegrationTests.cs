@@ -327,7 +327,7 @@ namespace ACE.Server.Tests
             f.Player.HandleVRCombat(new VRCombatRequest { Kind = 4, FeedbackFeatures = 1 });
             f.Player.HandleVRCombat(Swing(f, null, 1, new Vector3(-.3f,1,1), new Vector3(.3f,1,1)));
             Assert.IsFalse(Messages().Any(m => m is ACE.Server.Network.GameEvent.Events.GameEventVRRecovery), "Older clients receive no unknown event.");
-            typeof(Player).GetField("vrNextAttack", PrivateInstance).SetValue(f.Player, DateTime.MinValue);
+            typeof(Player).GetField(nameof(Player.NextRefillTime)).SetValue(f.Player, DateTime.MinValue);
             f.Player.HandleVRCombat(new VRCombatRequest { Kind = 4, FeedbackFeatures = 3 });
             f.Player.HandleVRCombat(Swing(f, null, 2, new Vector3(-.3f,1,1), new Vector3(.3f,1,1)));
             var packet = Messages().OfType<ACE.Server.Network.GameEvent.Events.GameEventVRRecovery>().Single();
@@ -335,7 +335,7 @@ namespace ACE.Server.Tests
             Assert.AreEqual(2u, wire.ReadUInt32()); Assert.AreEqual(0u, wire.ReadUInt32());
             var remaining = wire.ReadSingle(); var duration = wire.ReadSingle();
             Assert.AreEqual(duration, remaining); Assert.IsTrue(duration >= .35f);
-            var ready = (DateTime)typeof(Player).GetField("vrNextAttack", PrivateInstance).GetValue(f.Player);
+            var ready = (DateTime)typeof(Player).GetField(nameof(Player.NextRefillTime)).GetValue(f.Player);
             Assert.AreEqual(duration, (float)(ready-DateTime.UtcNow).TotalSeconds, .1f);
             Assert.AreEqual(wire.BaseStream.Length, wire.BaseStream.Position);
             var health = f.Target.Health.Current;
@@ -354,7 +354,7 @@ namespace ACE.Server.Tests
             f.Target.Location.Pos = f.Player.Location.Pos + new Vector3(0,1,0);
             f.Target.PhysicsObj.Position.Frame.Origin = f.Target.Location.Pos;
             f.Player.HandleVRCombat(new VRCombatRequest());
-            var nextAttack = typeof(Player).GetField("vrNextAttack", PrivateInstance);
+            var nextAttack = typeof(Player).GetField(nameof(Player.NextRefillTime));
             var slow = 0.0;
             for (uint i = 1; i <= 2; ++i)
             {
@@ -402,7 +402,10 @@ namespace ACE.Server.Tests
             f.Player.HandleVRCombat(hit);
             f.Player.HandleVRCombat(Swing(f,null,2,hit.Origin,hit.Vector,hand));
             Assert.AreEqual(health, f.Target.Health.Current, "Replay and the other fist cannot bypass recovery.");
-            typeof(Player).GetField("vrNextAttack", PrivateInstance).SetValue(f.Player, DateTime.MinValue);
+            f.Player.HandleActionTargetedMeleeAttack(f.Target.Guid.Full, 2, 0f);
+            Assert.IsFalse(f.Player.Attacking, "A desktop attack waits for a tracked swing's recovery.");
+            f.Player.HandleActionCancelAttack();
+            typeof(Player).GetField(nameof(Player.NextRefillTime)).SetValue(f.Player, DateTime.MinValue);
             f.Player.HandleVRCombat(Swing(f,null,3,new Vector3(-.3f,2,1),new Vector3(.3f,2,1),hand));
             Assert.AreEqual(health, f.Target.Health.Current, "A fist cannot use the longer weapon reach.");
             if (hand == 1) f.Equip(350, EquipMask.Shield, ParentLocation.LeftHand);
@@ -427,7 +430,7 @@ namespace ACE.Server.Tests
             Assert.AreEqual(health, f.Target.Health.Current, "Replayed contact cannot damage twice.");
             f.Player.HandleVRCombat(Swing(f, sword, 2, new Vector3(-.3f, 2, 1), new Vector3(.3f, 2, 1)));
             Assert.AreEqual(health, f.Target.Health.Current, "A fresh packet cannot bypass weapon recovery.");
-            typeof(Player).GetField("vrNextAttack", PrivateInstance).SetValue(f.Player, DateTime.MinValue);
+            typeof(Player).GetField(nameof(Player.NextRefillTime)).SetValue(f.Player, DateTime.MinValue);
             f.Player.HandleVRCombat(Swing(f, sword, 3, new Vector3(-.3f, -1, 1), new Vector3(.3f, -1, 1)));
             Assert.AreEqual(health, f.Target.Health.Current, "Selecting a creature cannot turn a missed sweep into damage.");
         }
@@ -472,7 +475,7 @@ namespace ACE.Server.Tests
             health=f.Target.Health.Current;
             f.Player.HandleVRCombat(Swing(f,mace,2,b,a));
             Assert.AreEqual(health,f.Target.Health.Current,"Whole-body contact does not bypass recovery.");
-            typeof(Player).GetField("vrNextAttack",PrivateInstance).SetValue(f.Player,DateTime.MinValue);
+            typeof(Player).GetField(nameof(Player.NextRefillTime)).SetValue(f.Player,DateTime.MinValue);
             f.Player.HandleVRCombat(Swing(f,mace,3,b,a));
             Assert.IsTrue(f.Target.Health.Current<health,"A recovered backhand can hit the same body part.");
             Assert.IsFalse(VRMeleeContact.Intersects(f.Target.PhysicsObj,new Vector3(-.2f,-3,3),new Vector3(.2f,-3,3),f.Target.Height,out _),"A clear miss remains a miss.");
@@ -518,7 +521,8 @@ namespace ACE.Server.Tests
                 for (var step = 0; step < 120 && item.IsVRFallingDrop; ++step)
                 {
                     clock.SetValue(null, time + (step + 1) * .04);
-                    item.UpdateObjectPhysics();
+                    // Through the landblock, which decides by itself which objects still need updates
+                    f.Player.CurrentLandblock.TickPhysics(Timers.PortalYearTicks, new System.Collections.Concurrent.ConcurrentBag<WorldObject>());
                 }
                 Assert.IsFalse(item.IsVRFallingDrop, "The ordinary-item tick path must run beyond the first two updates and settle.");
                 Assert.IsTrue(item.Location.PositionZ < initial.Z - .5f, "The object visibly falls.");
@@ -526,6 +530,7 @@ namespace ACE.Server.Tests
                 Assert.IsTrue(item.Location.PositionZ >= f.Player.Location.PositionZ - .05f, "The floor stops the item.");
                 Assert.AreEqual(Vector3.Zero, item.PhysicsObj.Velocity, "Final network position has no residual fall velocity.");
                 Assert.IsFalse(item.PhysicsObj.is_active(), "Settled loot does no ongoing drop simulation.");
+                Assert.IsFalse(item.PhysicsCanNeedUpdate(), "Settled loot leaves the landblock's physics list.");
                 Assert.AreSame(f.Player.CurrentLandblock, item.CurrentLandblock);
             }
             finally { clock.SetValue(null, time); }
@@ -565,7 +570,7 @@ namespace ACE.Server.Tests
             f.Player.HandleVRCombat(Swing(f, sword, 1, new Vector3(-.4f, 2, .25f), new Vector3(.4f, 2, .25f)));
             Assert.IsTrue(f.Target.Health.Current < health, "A low strike through the rat must apply normal melee damage.");
             health = f.Target.Health.Current;
-            typeof(Player).GetField("vrNextAttack", PrivateInstance).SetValue(f.Player, DateTime.MinValue);
+            typeof(Player).GetField(nameof(Player.NextRefillTime)).SetValue(f.Player, DateTime.MinValue);
             f.Player.HandleVRCombat(Swing(f, sword, 2, new Vector3(-.4f, 2, 2.5f), new Vector3(.4f, 2, 2.5f)));
             Assert.AreEqual(health, f.Target.Health.Current, "A swing well above a rat must still miss.");
         }
@@ -1284,7 +1289,7 @@ namespace ACE.Server.Tests
             hit.ObservedBody=new Vector3(0,.3f,0);
             var health=f.Target.Health.Current;f.Player.HandleVRCombat(hit);
             Assert.IsTrue(f.Target.Health.Current<health,"A deliberate point-blank swing reaches the displayed body within bounded interpolation lag.");
-            health=f.Target.Health.Current;typeof(Player).GetField("vrNextAttack",PrivateInstance).SetValue(f.Player,DateTime.MinValue);
+            health=f.Target.Health.Current;typeof(Player).GetField(nameof(Player.NextRefillTime)).SetValue(f.Player,DateTime.MinValue);
             var forged=Swing(f,sword,2,new Vector3(-.3f,-1,1),new Vector3(.3f,-1,1));
             forged.ObservedBody=new Vector3(0,-1,0);f.Player.HandleVRCombat(forged);
             Assert.AreEqual(health,f.Target.Health.Current,"An arbitrary reported body position cannot move the server target.");
