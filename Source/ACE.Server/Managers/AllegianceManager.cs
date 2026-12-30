@@ -301,12 +301,11 @@ namespace ACE.Server.Managers
                 //patron.CPCached += passupAmount;
                 //patron.CPPoolToUnload += passupAmount;
 
-                vassal.AllegianceXPGenerated += generatedAmount;
+                vassal.AllegianceXPGenerated = AddCapped(vassal.AllegianceXPGenerated, generatedAmount, long.MaxValue);
+                PlayerManager.GetOnlinePlayer(vassal.Guid)?.SendAllegianceXPGenerated();
 
-                if (PropertyManager.GetBool("offline_xp_passup_limit").Item)
-                    patron.AllegianceXPCached = Math.Min(patron.AllegianceXPCached + passupAmount, uint.MaxValue);
-                else
-                    patron.AllegianceXPCached += passupAmount;
+                var cachedLimit = PropertyManager.GetBool("offline_xp_passup_limit").Item ? uint.MaxValue : (ulong)long.MaxValue;
+                patron.AllegianceXPCached = AddCapped(patron.AllegianceXPCached, passupAmount, cachedLimit);
 
                 var onlinePatron = PlayerManager.GetOnlinePlayer(patron.Guid);
                 if (onlinePatron != null)
@@ -315,6 +314,15 @@ namespace ACE.Server.Managers
                 // call recursively
                 DoPassXP(patronNode, passupAmount, false);
             }
+        }
+
+        /// <summary>
+        /// Adds to an XP total, stopping at limit instead of wrapping around.
+        /// Totals are stored as signed 64-bit properties, so limit should be long.MaxValue at most.
+        /// </summary>
+        public static ulong AddCapped(ulong current, ulong amount, ulong limit)
+        {
+            return current >= limit || amount > limit - current ? limit : current + amount;
         }
 
         /// <summary>

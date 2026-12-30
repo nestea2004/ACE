@@ -34,6 +34,15 @@ namespace ACE.Server.WorldObjects
             set { if (value == 0) RemoveProperty(PropertyInt64.AllegianceXPGenerated); else SetProperty(PropertyInt64.AllegianceXPGenerated, (long)value); }
         }
 
+        /// <summary>
+        /// Sends the full 64-bit total of XP passed up to the patron.
+        /// The allegiance panel message can only hold the first 32 bits' worth.
+        /// </summary>
+        public void SendAllegianceXPGenerated()
+        {
+            Session.Network.EnqueueSend(new GameMessagePrivateUpdatePropertyInt64(this, PropertyInt64.AllegianceXPGenerated, (long)AllegianceXPGenerated));
+        }
+
         public ulong AllegianceXPReceived
         {
             get => (ulong)(GetProperty(PropertyInt64.AllegianceXPReceived) ?? 0);
@@ -130,6 +139,7 @@ namespace ACE.Server.WorldObjects
             AllegianceManager.OnSwearAllegiance(this);
 
             AllegianceXPGenerated = 0;
+            SendAllegianceXPGenerated();
             AllegianceOfficerRank = null;
 
             // refresh ui panel
