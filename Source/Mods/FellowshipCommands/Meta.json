@@ -1,0 +1,9 @@
+{
+  "Name": "FellowshipCommands",
+  "Author": "nestea2004",
+  "Description": "Fellowships from the chat line: /fship.",
+  "Version": "1.0",
+  "Enabled": true,
+  "HotReload": false,
+  "RegisterCommands": true
+}

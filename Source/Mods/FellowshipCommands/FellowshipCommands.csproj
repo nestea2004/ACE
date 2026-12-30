@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- Reference assemblies leave out the private members that the publicizer opens. -->
+    <CompileUsingReferenceAssemblies>false</CompileUsingReferenceAssemblies>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Krafs.Publicizer" Version="2.2.1" PrivateAssets="all" />
+    <Publicize Include="ACE.Server" />
+  </ItemGroup>
+  <!-- -p:ModsPath=/path/to/mods puts a ready FellowshipCommands folder there; otherwise it is beside the build output. -->
+  <Target Name="StageMod" AfterTargets="Build">
+    <PropertyGroup>
+      <ModFolder Condition="'$(ModsPath)' != ''">$(ModsPath)/FellowshipCommands</ModFolder>
+      <ModFolder Condition="'$(ModsPath)' == ''">$(TargetDir)FellowshipCommands</ModFolder>
+    </PropertyGroup>
+    <Copy SourceFiles="$(TargetPath);$(MSBuildProjectDirectory)/Meta.json" DestinationFolder="$(ModFolder)" />
+    <Message Importance="high" Text="FellowshipCommands is in $(ModFolder)" />
+  </Target>
+</Project>
