@@ -202,7 +202,17 @@ public sealed class Fae : CombatPet
     // Fae never harm players or their pets.
     public override bool CanDamage(Creature target) => target is not (Player or Pet) && target.Attackable && !target.Teleporting;
 
-    public override void HandleFindTarget()
+    // The server's monster loop has no net of its own, so a fault here must not reach it.
+    public override void HandleFindTarget() => Mod.Safely("Fae", Think);
+
+    public override bool FindNextTarget()
+    {
+        bool found = false;
+        Mod.Safely("Fae target", () => found = Pick());
+        return found;
+    }
+
+    private void Think()
     {
         var owner = P_PetOwner;
         if (owner is null || owner.IsDestroyed || owner.IsLoggingOut || owner.Session?.Player != owner) { AttackTarget = null; Destroy(); return; }
@@ -210,7 +220,7 @@ public sealed class Fae : CombatPet
         if (AttackTarget is Creature now && !(Splash.CanHit(this, now) && IsVisibleTarget(now) && Location.DistanceTo(owner.Location) <= W.FightRange * 1.5f)) AttackTarget = null;
         if (AttackTarget is not null) return;
         if (!Splash.SameGroup(this, owner)) { Rejoin(); return; }
-        if (FindNextTarget())
+        if (Pick())
         {
             if (IsMoving) PhysicsObj.MovementManager?.MoveToManager?.CancelMoveTo(WeenieError.ActionCancelled);
             IsMoving = false;
@@ -220,7 +230,7 @@ public sealed class Fae : CombatPet
     }
 
     /// <summary>What the owner fights, before whatever is fighting the owner or the owner's pets.</summary>
-    public override bool FindNextTarget()
+    private bool Pick()
     {
         AttackTarget = null;
         var owner = P_PetOwner;

@@ -222,7 +222,7 @@ public static class LevelPatches
         if (Tiers.Of(__instance) != ClassId.None || (__instance.Level ?? 1) < Mod.Settings.Tiers[0].Level) return;
         var chain = new ActionChain();
         chain.AddDelaySeconds(8);
-        chain.AddAction(__instance, () => Invite(__instance));
+        chain.AddAction(__instance, () => Mod.Safely("invitation", () => Invite(__instance)));
         chain.EnqueueChain();
     });
 
