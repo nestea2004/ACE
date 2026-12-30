@@ -1,0 +1,258 @@
+// Runs the Classes mod's rules inside the server's own code. Needs no DAT files or database.
+// Usage: Classes.Tests <mods directory that holds Classes> [loader] (a scratch one: its Settings.json is reset)
+using System.Net;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using ACE.Common;
+using ACE.Database;
+using ACE.Entity;
+using ACE.Entity.Enum;
+using ACE.Entity.Enum.Properties;
+using ACE.Entity.Models;
+using ACE.Server.Command;
+using ACE.Server.Entity;
+using ACE.Server.Entity.Actions;
+using ACE.Server.Managers;
+using ACE.Server.Mods;
+using ACE.Server.Network;
+using ACE.Server.Network.GameEvent.Events;
+using ACE.Server.Network.GameMessages.Messages;
+using ACE.Server.Network.Managers;
+using ACE.Server.WorldObjects;
+using ACE.Server.WorldObjects.Entity;
+using ACE.Server.WorldObjects.Managers;
+using Classes;
+using HarmonyLib;
+using Spell = ACE.Server.Entity.Spell;
+using Property = ACE.Entity.Enum.Properties.PropertyInt;
+
+if (args.Length is not (1 or 2) || !File.Exists(Path.Combine(args[0], "Classes", "Classes.dll")))
+{
+    Console.Error.WriteLine("Usage: Classes.Tests <mods directory that holds Classes>");
+    return 2;
+}
+System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
+Environment.SetEnvironmentVariable("ACE_NONINTERACTIVE_CONSOLE", "True");
+int failed = 0;
+void Check(string what, object expected, object actual)
+{
+    bool ok = Equals(Convert.ToString(expected), Convert.ToString(actual));
+    if (!ok) failed++;
+    Console.WriteLine($"{(ok ? "ok   " : "WRONG")} {what}: {actual}{(ok ? "" : $", expected {expected}")}");
+}
+void Near(string what, double expected, double actual) => Check(what, Math.Round(expected, 3), Math.Round(actual, 3));
+
+var config = new MasterConfiguration();
+config.Server.ModsDirectory = Path.GetFullPath(args[0]);
+ConfigManager.Initialize(config);
+CommandManager.Initialize();
+DatabaseManager.World.weenieCache[99999] = null;
+foreach (string portal in Enumerable.Range(1, 5).SelectMany(i => new[] { $"portalpkarenanew{i}", $"portalpklarenanew{i}" }).Append("portalmarketplace"))
+    DatabaseManager.World.weenieClassNameToClassIdCache[portal] = 99999;
+DatabaseManager.World.weenieCache[273] = new Weenie
+{
+    WeenieClassId = 273, ClassName = "pyreal", WeenieType = WeenieType.Coin,
+    PropertiesString = new Dictionary<PropertyString, string> { [PropertyString.Name] = "Pyreal" },
+    PropertiesInt = new Dictionary<PropertyInt, int> { [PropertyInt.MaxStackSize] = 25000, [PropertyInt.StackSize] = 1, [PropertyInt.Value] = 1, [PropertyInt.StackUnitValue] = 1 },
+};
+
+// Harmony mixes up two copies of a mod in one process, so the server's own loader is tried in a run by itself.
+if (args.Length > 1)
+{
+    File.Delete(Path.Combine(args[0], "Classes", "Settings.json"));
+    ModManager.Mods = ModManager.LoadMods(ModManager.ModPath);
+    var mod = ModManager.Mods.Single(m => m.Meta.Name == "Classes");
+    mod.Initialize();
+    mod.Enable();
+    Check("the server's loader", ModStatus.Active, mod.Status);
+    typeof(WorldManager).GetProperty(nameof(WorldManager.WorldStatus)).SetValue(null, WorldManager.WorldStatusState.Open);
+    Thread.Sleep(1500);
+    foreach (string c in new[] { "class", "classset", "classtrainer" }) Check($"/{c}", 1, CommandManager.GetCommandByName(c).Count());
+    Check("wrote its settings", true, File.Exists(Path.Combine(args[0], "Classes", "Settings.json")));
+    mod.Disable();
+    Check("turned off, no patches left", 0, Harmony.GetAllPatchedMethods().Count(m => Harmony.GetPatchInfo(m).Owners.Contains(Mod.Id)));
+    return failed;
+}
+var direct = new Mod();
+File.Delete(Mod.SettingsPath);
+direct.Initialize();
+var written = File.ReadAllText(Mod.SettingsPath);
+Mod.Load();
+Check("settings read back as written", true, written == System.Text.Json.JsonSerializer.Serialize(Mod.Settings, Mod.json));
+var patched = Harmony.GetAllPatchedMethods().Where(m => Harmony.GetPatchInfo(m).Owners.Contains(Mod.Id)).ToList();
+Console.WriteLine($"     patched {patched.Count}: {string.Join(", ", patched.Select(m => $"{m.DeclaringType.Name}.{m.Name}"))}");
+Check("each patch is in once", 1, patched.SelectMany(m => Harmony.GetPatchInfo(m).Postfixes).Where(x => x.owner == Mod.Id).GroupBy(x => x.PatchMethod).Max(x => x.Count()));
+foreach (var m in new MethodBase[]
+{
+    AccessTools.Constructor(typeof(GameMessagePrivateUpdateSkill), [typeof(WorldObject), typeof(CreatureSkill)]), AccessTools.Method(typeof(GameEventPlayerDescription), "WriteEventBody"),
+    AccessTools.Method(typeof(Player), "VerifySpellRange"), AccessTools.Method(typeof(WorldObject), "HandleCastSpell_FellowPortalSending"),
+}) Check($"{m.DeclaringType.Name}.{m.Name} shows the class's bonus", 1, PatchProcessor.GetCurrentInstructions(m).Count(x => x.operand is MethodInfo { Name: "Shown" }));
+
+var stub = new Harmony("classes.tests");
+void Stub(MethodBase what, string with) => stub.Patch(what, new HarmonyMethod(typeof(Stubs), with) { priority = Priority.First });
+Stub(AccessTools.Method(typeof(ModManager), "Log"), nameof(Stubs.Fault));
+Stub(AccessTools.Method(typeof(Player), "SendMessage"), nameof(Stubs.Hear));
+Stub(AccessTools.Method(typeof(Player), "TryConsumeFromInventoryWithNetworking", [typeof(WorldObject), typeof(int)]), nameof(Stubs.Consume));
+Stub(AccessTools.Method(typeof(Player), "RushNextPlayerSave"), nameof(Stubs.Skip));
+Stub(AccessTools.Method(typeof(PropertyManager), "GetBool"), nameof(Stubs.Default));
+Stub(AccessTools.Method(typeof(PropertyManager), "GetDouble"), nameof(Stubs.DefaultDouble));
+Stub(AccessTools.Method(typeof(GameEventConfirmationRequest), "Write") ?? AccessTools.Method(typeof(Player), "RushNextPlayerSave"), nameof(Stubs.Skip));
+
+SocketManager.listeners = [];
+Stub(AccessTools.PropertyGetter(typeof(Confirmation), "Player"), nameof(Stubs.Answering));
+uint next = 0x80000001;
+T Make<T>(uint wcid) where T : WorldObject
+{
+    var o = (T)RuntimeHelpers.GetUninitializedObject(typeof(T));
+    var w = DatabaseManager.World.weenieCache.TryGetValue(wcid, out var known) && known is not null ? known : new Weenie { WeenieClassId = wcid, WeenieType = WeenieType.Creature };
+    void Set(string name, object value) => AccessTools.Field(typeof(WorldObject), $"<{name}>k__BackingField").SetValue(o, value);
+    Set("Weenie", w);
+    Set("Biota", ACE.Entity.Adapter.WeenieConverter.ConvertToBiota(w, next, false, true));
+    Set("Guid", new ObjectGuid(next++));
+    Set("Sequences", new ACE.Server.Network.Sequence.SequenceManager());
+    AccessTools.Method(typeof(WorldObject), "InitializePropertyDictionaries").Invoke(o, null);
+    for (var type = o.GetType(); type != typeof(object); type = type.BaseType)
+        foreach (var f in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+            if (f.GetValue(o) is null && f.FieldType.GetConstructor(Type.EmptyTypes) is { } make && (f.FieldType.Name.StartsWith("Dictionary") || f.FieldType == typeof(ReaderWriterLockSlim) || f.FieldType == typeof(ActionQueue)))
+                f.SetValue(o, make.Invoke(null));
+    return o;
+}
+Player Someone(int level, int pyreals = 0, long luminance = 0, long banked = 0)
+{
+    var p = Make<Player>(1);
+    var session = new Session(new ConnectionListener(IPAddress.Loopback, 0), new IPEndPoint(IPAddress.Loopback, 12345), 1, 1);
+    AccessTools.Property(typeof(Session), "Player").SetValue(session, p);
+    AccessTools.Field(typeof(Player), "<Session>k__BackingField").SetValue(p, session);
+    p.ConfirmationManager = new ConfirmationManager(p);
+    p.SetProperty(Property.Level, level);
+    if (pyreals > 0) { var s = Make<GenericObject>(273); s.SetProperty(Property.StackSize, pyreals); s.SetProperty(Property.Value, pyreals); p.Inventory[s.Guid] = s; }
+    p.SetProperty(PropertyInt64.AvailableLuminance, luminance);
+    p.SetProperty(PropertyInt64.MaximumLuminance, 1_500_000);
+    p.SetProperty((PropertyInt64)39998, banked);
+    foreach (var id in Enum.GetValues<Skill>())
+        p.Skills[id] = new CreatureSkill(p, id, new PropertiesSkill { InitLevel = 10, SAC = SkillAdvancementClass.Specialized });
+    p.UpdateCoinValue();
+    return p;
+}
+string Class(Player p, string command)
+{
+    Stubs.Said.Clear();
+    Commands.Handle(p.Session, command.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+    return string.Join("\n", Stubs.Said);
+}
+string Answer(Player p, bool yes)
+{
+    Stubs.Said.Clear();
+    var asked = p.ConfirmationManager.confirmations.Values.SingleOrDefault();
+    if (asked is null) return "no question";
+    Stubs.Who = p;
+    p.ConfirmationManager.HandleResponse(asked.ConfirmationType, asked.ContextId, yes);
+    return string.Join("\n", Stubs.Said);
+}
+Player Is(ClassId id, int tier) { var p = Someone(275); Tiers.Set(p, id); Tiers.SetTest(p, tier); return p; }
+
+// Choosing and climbing.
+Console.WriteLine(Class(Someone(275), "list"));
+Check("level 4 can't choose", "Classes open at level 5.", Class(Someone(4), "choose elem"));
+var a = Someone(5);
+Check("no class, no tier shown", ClassId.None, Tiers.Of(a));
+Class(a, "choose elementalist");
+Check("level 5 becomes", ClassId.Elementalist, Tiers.Of(a)); Check("  tier", 1, Tiers.Tier(a));
+foreach (var (level, tier) in new[] { (9, 1), (10, 2), (20, 3), (30, 4), (40, 5), (50, 6), (65, 7), (80, 8), (100, 9), (125, 10), (149, 10), (275, 10) })
+{
+    a.SetProperty(Property.Level, level);
+    Check($"free tier at level {level}", tier, Tiers.Tier(a));
+}
+var b = Someone(149, 400_000); Class(b, "choose elem");
+Check("tier 11 waits for level 150", true, Class(b, "buy").StartsWith("Next is tier 11 at level 150 for 100,000 pyreals"));
+b.SetProperty(Property.Level, 150);
+Class(b, "buy"); Check("buying asks first", 10, Tiers.Tier(b)); Check("  costs nothing yet", 400_000, b.CoinValue);
+Answer(b, false); Check("  no is no", 400_000, b.CoinValue);
+Class(b, "buy"); Answer(b, true); Check("  yes buys", 11, Tiers.Tier(b)); b.UpdateCoinValue(); Check("  for 100,000", 300_000, b.CoinValue);
+Class(b, "buy"); Check("tier 12 waits for level 175", 11, Tiers.Tier(b));
+b.SetProperty(Property.Level, 275);
+Class(b, "buy"); Answer(b, true); Check("tier 12", 12, Tiers.Tier(b)); b.UpdateCoinValue(); Check("  for 250,000", 50_000, b.CoinValue);
+Check("too poor for tier 13", true, Class(b, "buy").StartsWith("That takes 500,000 pyreals")); Check("  not asked", "no question", Answer(b, true));
+b.SetProperty((PropertyInt)39902, 5); Check("tier 15", 15, Tiers.Tier(b));
+b.AvailableLuminance = 30_000; b.SetProperty((PropertyInt64)39998, 60_000L);
+Class(b, "buy"); Check("90,000 luminance doesn't buy tier 16", "no question", Answer(b, true));
+b.SetProperty((PropertyInt64)39998, 100_000L);
+Class(b, "buy"); Answer(b, true); Check("tier 16", 16, Tiers.Tier(b)); Check("  carried first", 0, b.AvailableLuminance); Check("  then the bank", 30_000, b.GetProperty((PropertyInt64)39998));
+b.SetProperty((PropertyInt)39902, 10); Check("tier 20", 20, Tiers.Tier(b)); Check("  is the last", "You have every tier of Elementalist.", Class(b, "buy"));
+
+// A question left open can't be used once things have changed.
+var late = Someone(150, 200_000); Class(late, "choose elem"); Class(late, "buy"); late.Inventory.Clear(); late.UpdateCoinValue(); Answer(late, true);
+Check("spent it before saying yes", 10, Tiers.Tier(late));
+
+// Skills.
+var s = Is(ClassId.Elementalist, 20);
+Check("tier 20 war magic, shown to the client", 60, SkillPatches.Shown(s.Skills[Skill.WarMagic]));
+Check("  counted by the server", 50, s.Skills[Skill.WarMagic].GetAugBonus_Base(s) - Someone(275).Skills[Skill.WarMagic].GetAugBonus_Base(s));
+Check("  other skills alone", 10, SkillPatches.Shown(s.Skills[Skill.LifeMagic]));
+s.Skills[Skill.MagicDefense].PropertiesSkill.SAC = SkillAdvancementClass.Untrained;
+Check("  untrained gets nothing", 10, SkillPatches.Shown(s.Skills[Skill.MagicDefense]));
+Check("the saved skill is untouched", 10, s.Skills[Skill.WarMagic].InitLevel);
+Tiers.SetTest(s, 1); Check("tier 1 bonus", 10, SkillPatches.Shown(s.Skills[Skill.WarMagic]));
+Tiers.SetTest(s, 3); Check("tier 3 bonus", 15, SkillPatches.Shown(s.Skills[Skill.WarMagic]));
+float[] shares = { 0.5f, 0.6f, 0.7f, 0.8f, 1f };
+foreach (var (tier, share) in new[] { (1, 0.5), (3, 0.55), (5, 0.6), (10, 0.7), (15, 0.8), (18, 0.92), (20, 1.0) }) Near($"share at tier {tier}", share, Tiers.Climb(shares, tier));
+Check("counts step", "2 2 3 3 4 5 6", string.Join(" ", new[] { 1, 4, 5, 9, 10, 15, 20 }.Select(t => Tiers.Step([2, 3, 4, 5, 6], t))));
+
+// Elementalist. Who is near and what a spell does are stood in for.
+Stub(AccessTools.Method(typeof(Splash), "Nearby"), nameof(Stubs.Near));
+Stub(AccessTools.Method(typeof(SpellProjectile), "CalculateDamage"), nameof(Stubs.SpellDamage));
+Stub(AccessTools.Method(typeof(SpellProjectile), "DamageTarget"), nameof(Stubs.SpellHit));
+Stub(AccessTools.Method(typeof(Player), "OnAttackMonster"), nameof(Stubs.Skip));
+Creature Monster(int health = 1000) { var m = Make<Creature>(2); m.SetProperty(PropertyString.Name, "Drudge"); return m; }
+SpellProjectile Bolt(WorldObject caster, DamageType type, ProjectileSpellType shape = ProjectileSpellType.Bolt, MagicSchool school = MagicSchool.WarMagic)
+{
+    var bolt = Make<SpellProjectile>(3);
+    bolt.ProjectileSource = caster;
+    bolt.SpellType = shape;
+    var spell = (Spell)RuntimeHelpers.GetUninitializedObject(typeof(Spell));
+    spell._spell = new ACE.Database.Models.World.Spell { EType = (uint)type };
+    spell._spellBase = (ACE.DatLoader.Entity.SpellBase)RuntimeHelpers.GetUninitializedObject(typeof(ACE.DatLoader.Entity.SpellBase));
+    AccessTools.Property(typeof(ACE.DatLoader.Entity.SpellBase), "School").SetValue(spell._spellBase, school);
+    bolt.Spell = spell;
+    return bolt;
+}
+string Cast(SpellProjectile bolt) { Stubs.Hits.Clear(); bolt.DamageTarget(Monster(), 200, false, false, false); return string.Join(" ", Stubs.Hits); }
+Stubs.Around = Enumerable.Range(0, 8).Select(_ => Monster()).ToList();
+Check("tier 1 fire bolt", "200 50 50", Cast(Bolt(Is(ClassId.Elementalist, 1), DamageType.Fire)));
+Check("tier 20 blade arc", "200 100 100 100 100 100 100", Cast(Bolt(Is(ClassId.Elementalist, 20), DamageType.Slash, ProjectileSpellType.Arc)));
+Check("frost doesn't spread", "200", Cast(Bolt(Is(ClassId.Elementalist, 20), DamageType.Cold)));
+Check("a streak doesn't", "200", Cast(Bolt(Is(ClassId.Elementalist, 20), DamageType.Fire, ProjectileSpellType.Streak)));
+Check("no class, no spread", "200", Cast(Bolt(Someone(275), DamageType.Fire)));
+Check("a monster's bolt doesn't spread", "200", Cast(Bolt(Monster(), DamageType.Fire)));
+
+//MORE
+
+direct.Dispose();
+Console.WriteLine(failed == 0 ? "All good." : $"{failed} WRONG");
+return failed == 0 ? 0 : 1;
+
+static class Stubs
+{
+    public static readonly List<string> Said = new();
+    public static readonly List<int> Hits = new();
+    public static List<Creature> Around = new();
+    public static bool Hear(string msg) { Said.Add(msg); return false; }
+    public static Player Who;
+    public static bool Answering(ref Player __result) { __result = Who; return false; }
+    public static bool Fault(string message) { Console.WriteLine($"WRONG fault: {message}"); Environment.ExitCode = 1; return false; }
+    public static bool Skip() => false;
+    public static bool Default(bool fallback, ref Property<bool> __result) { __result = new Property<bool>(fallback, ""); return false; }
+    public static bool DefaultDouble(double fallback, ref Property<double> __result) { __result = new Property<double>(fallback, ""); return false; }
+    public static bool Near(int count, ref List<Creature> __result) { __result = Around.Take(count).ToList(); return false; }
+    public static bool SpellDamage(ref float? __result) { __result = 100; return false; }
+    public static bool SpellHit(float damage) { Hits.Add((int)Math.Round(damage)); return false; }
+    public static bool Consume(Player __instance, WorldObject item, int amount, ref bool __result)
+    {
+        int left = (item.StackSize ?? 1) - amount;
+        if (left <= 0) __instance.Inventory.Remove(item.Guid);
+        else { item.SetProperty(PropertyInt.StackSize, left); item.SetProperty(PropertyInt.Value, left); }
+        __instance.UpdateCoinValue();
+        __result = true;
+        return false;
+    }
+}

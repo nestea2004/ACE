@@ -1,0 +1,9 @@
+{
+  "Name": "Classes",
+  "Author": "nestea2004",
+  "Description": "Character classes with 20 tiers: /class.",
+  "Version": "1.0",
+  "Enabled": true,
+  "HotReload": false,
+  "RegisterCommands": true
+}
