@@ -18,6 +18,7 @@ use chat commands, NPCs and the game's own Yes/No popups, with nothing to instal
 - [Character classes](#character-classes): eight classes with 20 tiers, from level 5
 - [Bank](#bank): pyreals, luminance, keys and tokens, spent straight from the bank
 - [Fellowship commands](#fellowship-commands): create, find and join from chat
+- [Level 9 and Fellowship spells](#level-9-and-fellowship-spells)
 - [Allegiance XP past 4.29 billion](#allegiance-xp-past-429-billion)
 - [Server fixes](#server-fixes)
 - [Installing the mods](#installing-the-mods)
@@ -29,7 +30,7 @@ Related projects:
   ACE servers, built on Godot.
 - [NinthCircle](https://github.com/nestea2004/NinthCircle), a server mod with level 9
   spells, Fellowship spells and the trainers who teach them. The original client needs its
-  patch to show the level 9 ones.
+  patch to show the level 9 ones. Virindi shows them on Tethana without it.
 
 ### Character classes
 
@@ -100,6 +101,32 @@ Class Trainers in Holtburg, Shoushi, Yaraq and Sanamar list them too, and sell t
 The game's own rules stay, such as nine members and locked quest fellowships.
 [More about the fellowship commands](Source/Mods/FellowshipCommands/README.md)
 
+### Level 9 and Fellowship spells
+
+These come from the separate [NinthCircle](https://github.com/nestea2004/NinthCircle) mod.
+
+- **Level 9** versions of attribute, skill, protection, vital and item buffs, and of war bolts,
+  streaks and arcs. The Archmage of the Ninth Circle teaches them, wherever an admin places her.
+- **Fellowship spells** reach every member of the caster's fellowship. Their buffs add to normal
+  buffs instead of replacing them. Two Fellowship casters don't add to each other: the highest
+  level counts.
+
+The Professor of Fellowship Magic, in Arwic and Holtburg, sells them a level at a time. Banked
+pyreals count.
+
+| Level | Attributes and skills | Less damage taken | Armor | Faster recovery | Price in pyreals |
+| --- | --- | --- | --- | --- | --- |
+| 4 | +10 | 5% | | 10% | 10,000 |
+| 5 | +15 | 7% | | 15% | 25,000 |
+| 6 | +20 | 10% | | 20% | 50,000 |
+| 7 | +25 | 12% | | 25% | 100,000 |
+| 8 | +30 | 15% | | 30% | 250,000 |
+| 9 | +40 | 20% | +200 | 40% | 500,000 |
+
+Protection works on what gets past the normal protection. Level 9 also brings fellowship-wide
+heals, weapon masteries and a cleanse of negative enchantments.
+Levels 4 to 8 work in every client.
+
 ### Allegiance XP past 4.29 billion
 
 The allegiance panel's message has room for 32 bits, so the XP a character has passed up
@@ -144,8 +171,8 @@ In live play:
 
 - **Seen working:** the fellowship commands, listing the bank and depositing pyreals and luminance,
   a low-level Warlock's Fae, and vassal totals past 4.29 billion in Virindi.
-- **Little or no live play yet:** the other seven classes, the higher tiers, the Class Trainers, and
-  the bank's withdrawals, keys, MMD conversion and peas.
+- **Little or no live play yet:** the other seven classes, the higher tiers, the Class Trainers, the
+  Fellowship spells and their trainers, and the bank's withdrawals, keys, MMD conversion and peas.
 
 Back up your databases before you add the mods, and expect the numbers to change.
 
