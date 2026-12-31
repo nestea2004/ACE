@@ -170,9 +170,10 @@ All of this is new as of December 2026. Each mod has a test program that runs wi
 In live play:
 
 - **Seen working:** the fellowship commands, listing the bank and depositing pyreals and luminance,
-  a low-level Warlock's Fae, and vassal totals past 4.29 billion in Virindi.
+  a low-level Warlock's Fae, vassal totals past 4.29 billion in Virindi, casting a level 9 spell,
+  and a Fellowship buff adding to normal ones.
 - **Little or no live play yet:** the other seven classes, the higher tiers, the Class Trainers, the
-  Fellowship spells and their trainers, and the bank's withdrawals, keys, MMD conversion and peas.
+  other Fellowship spells and the spots where their trainers stand, and the bank's withdrawals, keys, MMD conversion and peas.
 
 Back up your databases before you add the mods, and expect the numbers to change.
 
