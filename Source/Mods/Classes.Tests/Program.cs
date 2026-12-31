@@ -290,6 +290,22 @@ with.nextSummon = 0; Class(w, "summon"); Check("  until summoned", "Leech", Here
 with.Out()[0].Health.Current = 0; Fight(); Check("  and comes by itself again", "Leech", Here());
 with.Out()[0].Health.Current = 0; with.nextSummon = 0; DamageEvent.CalculateDamage(Monster(), w, null); Stubs.RunQueue(); Check("being attacked brings it too", "Leech", Here());
 Mod.Settings.Warlock.ComeByThemselves = false; with.Out()[0].Health.Current = 0; Fight(); Check("switched off, it waits to be called", "", Here()); Mod.Settings.Warlock.ComeByThemselves = true;
+// The whole way from a bolt's impact, with the server's own OnAttackMonster, and again once the runtime has recompiled it.
+Stub(AccessTools.Method(typeof(SpellProjectile), "ProjectileImpact"), nameof(Stubs.Skip)); Stub(AccessTools.Method(typeof(WorldObject), "DoSpellEffects"), nameof(Stubs.Skip));
+foreach (var m in typeof(Proficiency).GetMethods().Where(m => m.Name == "OnSuccessUse")) Stub(m, nameof(Stubs.Skip));
+Stub(AccessTools.Method(typeof(Creature), "WakeUp"), nameof(Stubs.Skip));
+foreach (var m in typeof(Creature).GetMethods().Where(m => m.Name == "SameFaction")) Stub(m, nameof(Stubs.Skip));
+Stub(AccessTools.Method(typeof(WorldObject), "CheckPKStatusVsTarget"), nameof(Stubs.NoError)); Stub(AccessTools.Method(typeof(Player), "CheckPKStatusVsTarget"), nameof(Stubs.NoError));
+stub.Unpatch(AccessTools.Method(typeof(Player), "OnAttackMonster"), AccessTools.Method(typeof(Stubs), "Skip"));
+void Impact(bool cooled = true) { if (cooled) with.nextSummon = 0; Bolt(w, DamageType.Fire).OnCollideObject(held); Stubs.RunQueue(); }
+with.Out().ForEach(x => x.Health.Current = 0); Impact(); Check("a bolt's impact brings the Fae", "Leech", Here());
+for (int round = 0; round < 3; round++) { for (int i = 0; i < 60; i++) Impact(false); Thread.Sleep(300); }
+with.Out().ForEach(x => x.Health.Current = 0); Impact(); Check("  and after 180 more", "Leech", Here());
+w.SquelchManager = (SquelchManager)RuntimeHelpers.GetUninitializedObject(typeof(SquelchManager)); { var f = typeof(SquelchManager).GetField("Squelches"); f.SetValue(w.SquelchManager, RuntimeHelpers.GetUninitializedObject(f.FieldType)); foreach (var c in f.FieldType.GetMethods().Where(m => m.Name == "Contains")) Stub(c, nameof(Stubs.No)); }
+Stubs.Miss = true; with.Out().ForEach(x => x.Health.Current = 0); with.nextSummon = 0; with.Target = null; var prey = new Creature(Fae.Looks(FaeKind.Ember, 1, 2500), new ObjectGuid(next++)) { MonsterState = Creature.State.Awake };
+w.DamageTarget(prey, null); Stubs.RunQueue(); Check("a swing that misses brings it too", "Leech", Here()); Stubs.Miss = false;
+Class(w, "dismiss"); Stubs.RunQueue(); Impact(); Check("  but not after /class dismiss", "", Here()); with.nextSummon = 0; Class(w, "summon");
+Stub(AccessTools.Method(typeof(Player), "OnAttackMonster"), nameof(Stubs.Skip));
 var other = Is(ClassId.Ranger, 20); other.OnAttackMonster(held); Stubs.RunQueue(); Check("other classes get none", 0, Companions.Of(other).Out().Count);
 
 // Weapons. A hit always does 100 here.
@@ -357,6 +373,7 @@ static class Stubs
     public static int Faults;
     public static bool Fault(string message) { Console.WriteLine($"WRONG fault: {message}"); Faults++; return false; }
     public static bool Skip() => false;
+    public static bool NoError(ref List<WeenieErrorWithString> __result) { __result = null; return false; }
     public static bool Default(bool fallback, ref Property<bool> __result) { __result = new Property<bool>(fallback, ""); return false; }
     public static bool DefaultDouble(double fallback, ref Property<double> __result) { __result = new Property<double>(fallback, ""); return false; }
     public static bool Near(int count, ref List<Creature> __result) { __result = Around.Take(count).ToList(); return false; }
@@ -366,6 +383,7 @@ static class Stubs
     public static bool NewGuid(ref ObjectGuid __result) { __result = new ObjectGuid(guid++); return false; }
     public static bool Fifty(ref uint __result) { __result = 50; return false; }
     public static uint Skill = 100;
+    public static bool No(ref bool __result) { __result = false; return false; }
     public static bool Yes(ref bool __result) { __result = true; return false; }
     public static bool SkillOf(ref uint __result) { __result = Skill; return false; }
     public static bool NoEnchantments(ref List<PropertiesEnchantmentRegistry> __result) { __result = new(); return false; }
@@ -381,12 +399,12 @@ static class Stubs
     public static void RunQueue() { while (queue.TryDequeue(out var next)) next.Act(); }
     public static bool Appear(Fae __instance, ref bool __result) { __instance.Location = new Position(__instance.P_PetOwner.Location); __result = true; return false; }
     public static bool Destroyed(WorldObject __instance) { AccessTools.Property(typeof(WorldObject), "IsDestroyed").SetValue(__instance, true); return false; }
-    public static bool Critical;
+    public static bool Critical, Miss;
     public static DamageEvent Last;
     public static float Heals, BaseSpeed = 1;
     public static WorldObject Weapon;
     public static readonly List<string> PetSpells = new();
-    public static bool Weigh(ref DamageEvent __result) { __result = Last = new DamageEvent { Damage = 100, IsCritical = Critical, SneakAttackMod = 1, CombatType = CombatType.Melee, DamageType = DamageType.Slash }; return false; }
+    public static bool Weigh(ref DamageEvent __result) { __result = Last = new DamageEvent { Damage = 100, IsCritical = Critical, Evaded = Miss, SneakAttackMod = 1, CombatType = CombatType.Melee, DamageType = DamageType.Slash }; return false; }
     public static bool Strike(Player __instance, Creature target, WorldObject damageSource, ref DamageEvent __result) { __result = DamageEvent.CalculateDamage(__instance, target, damageSource); Hits.Add((int)Math.Round(__result.Damage)); return false; }
     public static bool Speed(ref float __result) { __result = BaseSpeed; return false; }
     public static bool Wielded(ref WorldObject __result) { __result = Weapon; return false; }
