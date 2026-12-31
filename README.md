@@ -7,6 +7,148 @@ MariaDB. This repository also contains the shared Unreal client source.
 - [AC:VR for PC VR and Quest](Quest/README.md)
 - [AC:Mobile for Android](Mobile/README.md)
 
+## About this fork
+
+This is the server behind **Tethana**, an Asheron's Call world. It is
+[ACEmulator](https://github.com/ACEmulator/ACE), by way of
+[Thwargle's fork](https://github.com/Thwargle/ACE) with its Unreal, VR and mobile
+clients, plus the additions below. They work with the original game client: players
+use chat commands, NPCs and the game's own Yes/No popups, with nothing to install.
+
+- [Character classes](#character-classes): eight classes with 20 tiers, from level 5
+- [Bank](#bank): pyreals, luminance, keys and tokens, spent straight from the bank
+- [Fellowship commands](#fellowship-commands): create, find and join from chat
+- [Allegiance XP past 4.29 billion](#allegiance-xp-past-429-billion)
+- [Server fixes](#server-fixes)
+- [Installing the mods](#installing-the-mods)
+- [What has been tested](#what-has-been-tested)
+
+Related projects:
+
+- [Virindi](https://github.com/nestea2004/Virindi), a new Asheron's Call client for
+  ACE servers, built on Godot.
+- [NinthCircle](https://github.com/nestea2004/NinthCircle), a server mod with level 9
+  spells, Fellowship spells and the trainers who teach them. The original client needs its
+  patch to show the level 9 ones.
+
+### Character classes
+
+`/class list` shows the classes and `/class choose <name>` takes one, from anywhere.
+Class Trainers in Holtburg, Shoushi, Yaraq and Sanamar list them too, and sell the next tier.
+
+| Class | What it does | At tier 1 | At tier 20 |
+| --- | --- | --- | --- |
+| **Elementalist** | Fire, blade and bludgeon war bolts and arcs burst onto nearby monsters | 2 more monsters, 50% damage | 6 more, 100% damage |
+| **Warlock** | Health drains leap to nearby monsters, and Fae fight beside you | 1 more monster at 20%, one Fae | 5 more at 40%, two Fae, the Fae Queen |
+| **Summoner** | Pets hit harder and resist more; with Life Magic specialized, their hits can leave a vulnerability | 10% more pet damage | 50% more pet damage |
+| **Ranger** | Arrows, bolts and thrown weapons split onto nearby monsters | 2 more monsters, 50% damage | 6 more, 100% damage |
+| **Blood Lord** | One-handed swings sweep through nearby monsters, and melee damage heals you | 1 more monster at 50%, 2% healed | 3 more at 100%, 10% healed |
+| **Rogue** | Faster attacks with finesse weapons, and critical hits count as sneak attacks | 10% faster, criticals 10% harder | 50% faster, criticals 30% harder |
+| **Guardian** | Takes less damage from monsters, holds their attention and strikes back | 4% less damage, 10% of melee damage returned | 20% less, 30% returned |
+| **Treasure Hunter** | More luminance, and a chance of an extra item from each kill | 10% more luminance, 2% chance | 50% more, 10% chance |
+
+- **Tiers.** Tiers 1 to 10 are free and come by themselves between levels 5 and 125.
+  Tiers 11 to 15 cost pyreals, from level 150 to 250. Tiers 16 to 20 cost luminance, at
+  level 275. `/class buy` buys the next one, and banked money counts.
+- **Skills.** Every class but the Treasure Hunter adds 5 points to its two skills at every
+  second tier, up to 50, if you have them trained.
+- **Changing class** is free below level 50. From then on it costs 100,000 pyreals and
+  the tiers you bought.
+- **Fae.** A Warlock picks from Ember (war magic), Leech (drains that heal you), Hex
+  (vulnerabilities and imperil), Warden (draws attackers) and Gloom (nether magic). They come
+  when a fight starts. `/class fae <name>` chooses, `/class dismiss` sends them away.
+- **Pets.** Every combat pet, whoever owns it, takes 25% less damage, and up to 50% less when
+  several monsters are on it.
+
+`/class info <name>` shows a class tier by tier.
+[More about the classes](Source/Mods/Classes/README.md)
+
+### Bank
+
+| Command | Does |
+| --- | --- |
+| `/b list` | What you have banked |
+| `/b d` | Deposits everything the bank takes |
+| `/b d <item> [amount]` | Deposits all of one item, or some; also `cash`, `peas` and `lum` |
+| `/b w <item or note> [amount]` | Withdraws; also `lum` |
+| `/ddt` | Turns direct deposit of vendor sales on or off |
+
+- Holds pyreals and trade notes, luminance, MMDs, Durable and Aged Legendary Keys, and tokens
+  such as A'nekshay Tokens, Colosseum Coins and Ancient Mhoire Coins.
+- Vendors take what is banked first, and what you sell is paid into the bank.
+- Pyreals are kept as MMDs and broken again to pay. Keys are counted by the uses they have left.
+- Pyreal, Gold and Silver Peas are turned into pyreals at the server's own value. This is one-way.
+
+`/bank`, `/cash` and `/lum` are the longer forms. The mod is adapted from the Bank sample in
+[aquafir/ACE.BaseMod](https://github.com/aquafir/ACE.BaseMod).
+[More about the bank](Source/Mods/Bank/README.md)
+
+### Fellowship commands
+
+| Command | Does |
+| --- | --- |
+| `/fship` | Your fellowship's details |
+| `/fship create [name]` | Starts one, open to anyone |
+| `/fship list` | Fellowships you can join |
+| `/fship join <player> [password]` | Joins that player's fellowship |
+| `/fship joinlandblock [password]` | Joins the largest one on your landblock, open or closed |
+| `/fship add <player>`, `/fship addlandblock` | Invites one player, or everyone on your landblock |
+| `/fship password [word\|off]` | Leader: shows, sets or clears the join password |
+| `/fship open`, `/fship close` | Leader: lets anyone join, or only invited and nearby players |
+| `/fship quit`, `/fship disband` | Leaves, or breaks it up |
+
+The game's own rules stay, such as nine members and locked quest fellowships.
+[More about the fellowship commands](Source/Mods/FellowshipCommands/README.md)
+
+### Allegiance XP past 4.29 billion
+
+The allegiance panel's message has room for 32 bits, so the XP a character has passed up
+seems to stop at 4,294,967,295. This server sends the full 64-bit total, a player's own and each
+vassal's, to a client that asks for it, as Virindi does. The original client is sent exactly what
+it always was. Stored totals stop at the 64-bit maximum instead of wrapping around.
+
+For server owners: ACE's `offline_xp_passup_limit` setting is on by default, and caps the XP waiting
+for an offline patron at the 32-bit limit. Turn it off to lift that.
+
+### Server fixes
+
+- A vendor keeps only one closing timer, where closing and reopening it used to stack them.
+- Fired projectiles that stall in flight time out again instead of staying in the world.
+- Items dropped in VR fall all the way instead of freezing in the air.
+- VR and desktop attacks share one recovery time, so neither can skip the other's.
+- The [sky preview mod](Source/Mods/LocalSkyPreview/README.md) loads again.
+
+### Installing the mods
+
+Classes, Bank and FellowshipCommands are separate mods, so take only the ones you want. They need
+the .NET 10 SDK. Stop the server, then from the repository's root:
+
+```
+dotnet build Source/Mods/Classes/Classes.csproj -c Release -p:ServerBin=<server folder> -p:ModsPath=<mods folder>
+dotnet build Source/Mods/Bank/Bank.csproj -c Release -p:ServerBin=<server folder> -p:ModsPath=<mods folder>
+dotnet build Source/Mods/FellowshipCommands/FellowshipCommands.csproj -c Release -p:ServerBin=<server folder> -p:ModsPath=<mods folder>
+```
+
+`<server folder>` holds the built `ACE.Server.dll`, and `<mods folder>` is `ModsDirectory` in the
+server's `Config.js`. Classes and Bank write a `Settings.json` beside themselves on their first start.
+Prices, tiers, class numbers, trainer spots and banked items are all set there, and any class can
+be turned off.
+
+Admins can try any class with `/classset <class> [tier]` and place a trainer with
+`/classtrainer here <name>`.
+
+### What has been tested
+
+All of this is new as of December 2026. Each mod has a test program that runs without a database.
+In live play:
+
+- **Seen working:** the fellowship commands, listing the bank and depositing pyreals and luminance,
+  a low-level Warlock's Fae, and vassal totals past 4.29 billion in Virindi.
+- **Little or no live play yet:** the other seven classes, the higher tiers, the Class Trainers, and
+  the bank's withdrawals, keys, MMD conversion and peas.
+
+Back up your databases before you add the mods, and expect the numbers to change.
+
 ## Getting started
 
 - [Server releases](https://github.com/ACEmulator/ACE/releases/latest)
