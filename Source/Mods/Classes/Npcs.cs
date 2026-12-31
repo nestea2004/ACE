@@ -13,6 +13,7 @@ public static class Npcs
     public static void Inject()
     {
         Add(Trainer());
+        Add(HavenPortal());
     }
 
     private static void Add(Weenie weenie)
@@ -109,6 +110,50 @@ public static class Npcs
         },
     };
 
+    /// <summary>The game's own portal to Adventurer's Haven (2080): any level, and the same look. It only stands elsewhere.</summary>
+    private static Weenie HavenPortal() => new()
+    {
+        WeenieClassId = T.PortalWeenieClassId,
+        ClassName = "classhavenportal",
+        WeenieType = WeenieType.Portal,
+        PropertiesInt = new Dictionary<PropertyInt, int>
+        {
+            [PropertyInt.ItemType] = (int)ItemType.Portal,
+            [PropertyInt.ItemUseable] = (int)Usable.Remote,
+            [PropertyInt.PhysicsState] = 3084,
+            [PropertyInt.PortalBitmask] = (int)PortalBitmask.Unrestricted,
+            [PropertyInt.ShowableOnRadar] = (int)RadarBehavior.ShowAlways,
+        },
+        PropertiesBool = new Dictionary<PropertyBool, bool>
+        {
+            [PropertyBool.Stuck] = true,
+            [PropertyBool.IgnoreCollisions] = false,
+            [PropertyBool.ReportCollisions] = true,
+            [PropertyBool.Ethereal] = true,
+            [PropertyBool.LightsStatus] = true,
+        },
+        PropertiesFloat = new Dictionary<PropertyFloat, double>
+        {
+            [PropertyFloat.TimeToRot] = -1,
+            [PropertyFloat.UseRadius] = -0.1,
+        },
+        PropertiesString = new Dictionary<PropertyString, string> { [PropertyString.Name] = "Adventurer's Haven" },
+        PropertiesDID = new Dictionary<PropertyDataId, uint>
+        {
+            [PropertyDataId.Setup] = 0x020001B3,
+            [PropertyDataId.MotionTable] = 0x09000003,
+            [PropertyDataId.Icon] = 0x0600106B,
+        },
+        PropertiesPosition = new Dictionary<PositionType, PropertiesPosition>
+        {
+            [PositionType.Destination] = new() { ObjCellId = 0x01AC010C, PositionX = 10.28f, PositionY = -19.9f, PositionZ = 0, RotationW = 0.709017f, RotationZ = -0.705191f },
+        },
+    };
+
+    /// <summary>Where players find a portal to the trainers, or nothing if the trainers or the portals aren't there.</summary>
+    public static string PortalsTo() => T.Portals.Count == 0 || !T.Places.Exists(x => x.Cell >> 16 == 0x01AC) ? ""
+        : $"Portals to Adventurer's Haven are in {string.Join(", ", T.Portals.Select(x => x.Name))}.";
+
     /// <summary>Using a trainer tells a newcomer the classes, and offers anyone else the next tier.</summary>
     [HarmonyPrefix, HarmonyPatch(typeof(Creature), nameof(Creature.ActOnUse))]
     private static void Used(Creature __instance, WorldObject worldObject)
@@ -123,16 +168,23 @@ public static class Npcs
         });
     }
 
-    /// <summary>Trainers come with their landblock, as the townsfolk do.</summary>
+    /// <summary>Trainers and portals come with their landblock, as the townsfolk do.</summary>
     [HarmonyPostfix, HarmonyPatch(typeof(Landblock), "CreateWorldObjects")]
     private static void Populate(Landblock __instance) => Mod.Safely("trainers", () =>
     {
-        foreach (var place in T.Places.Where(x => x.Cell >> 16 == __instance.Id.Landblock))
-            __instance.EnqueueAction(new ActionEventDelegate(() => Mod.Safely("trainer", () => Place(place))));
+        foreach (var (kind, places) in new[] { (Trainers, T.Places), (Portals, T.Portals) })
+            foreach (var place in places.Where(x => x.Cell >> 16 == __instance.Id.Landblock).ToList())
+                __instance.EnqueueAction(new ActionEventDelegate(() => Mod.Safely(kind.What, () => Place(kind, place))));
     });
 
-    /// <summary>How each place turned out since the start, for /classtrainer.</summary>
-    private static readonly ConcurrentDictionary<string, string> outcome = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>What stands at a list of places, and the command for it.</summary>
+    private sealed record Kind(string What, string Command, Func<uint> Weenie, Func<List<TrainerPlace>> Places)
+    {
+        /// <summary>How each place turned out since the start.</summary>
+        public readonly ConcurrentDictionary<string, string> Outcome = new(StringComparer.OrdinalIgnoreCase);
+    }
+    private static readonly Kind Trainers = new("class trainer", "classtrainer", () => T.WeenieClassId, () => T.Places);
+    private static readonly Kind Portals = new("Haven portal", "havenportal", () => T.PortalWeenieClassId, () => T.Portals);
 
     /// <summary>The spot itself, then around it: something may already stand there.</summary>
     public static IEnumerable<Position> Spots(TrainerPlace at)
@@ -147,53 +199,58 @@ public static class Npcs
             }
     }
 
-    private static bool Place(TrainerPlace at)
+    private static bool Place(Kind kind, TrainerPlace at)
     {
         foreach (var spot in Spots(at))
         {
-            if (WorldObjectFactory.CreateNewWorldObject(T.WeenieClassId) is not { } trainer)
+            if (WorldObjectFactory.CreateNewWorldObject(kind.Weenie()) is not { } made)
             {
-                outcome[at.Name] = "couldn't be made";
-                ModManager.Log($"Classes: the trainer for {at.Name} couldn't be made", ModManager.LogLevel.Error);
+                kind.Outcome[at.Name] = "couldn't be made";
+                ModManager.Log($"Classes: the {kind.What} for {at.Name} couldn't be made", ModManager.LogLevel.Error);
                 return false;
             }
-            trainer.Location = spot;
-            if (trainer.EnterWorld())
+            made.Location = spot;
+            if (made.EnterWorld())
             {
-                outcome[at.Name] = $"came at {spot.ToLOCString()}";
-                ModManager.Log($"Classes: trainer in {at.Name} at {spot.ToLOCString()}");
+                kind.Outcome[at.Name] = $"came at {spot.ToLOCString()}";
+                ModManager.Log($"Classes: {kind.What} in {at.Name} at {spot.ToLOCString()}");
                 return true;
             }
-            trainer.Destroy();
+            made.Destroy();
         }
-        outcome[at.Name] = "didn't fit";
-        ModManager.Log($"Classes: the trainer doesn't fit at {at.Name}. Stand somewhere better and use /classtrainer here {at.Name}", ModManager.LogLevel.Warn);
+        kind.Outcome[at.Name] = "didn't fit";
+        ModManager.Log($"Classes: the {kind.What} doesn't fit at {at.Name}. Stand somewhere better and use /{kind.Command} here {at.Name}", ModManager.LogLevel.Warn);
         return false;
     }
 
     [CommandHandler("classtrainer", AccessLevel.Developer, CommandHandlerFlag.RequiresWorld, "Puts a class trainer where you stand, or takes one away.", "here <name> | remove <name>")]
-    public static void HandleTrainer(Session session, params string[] parameters)
+    public static void HandleTrainer(Session session, params string[] parameters) => Handle(Trainers, session.Player, parameters);
+
+    [CommandHandler("havenportal", AccessLevel.Developer, CommandHandlerFlag.RequiresWorld, "Puts a portal to Adventurer's Haven where you stand, or takes one away.", "here <name> | remove <name>")]
+    public static void HandlePortal(Session session, params string[] parameters) => Handle(Portals, session.Player, parameters);
+
+    private static void Handle(Kind kind, Player player, string[] parameters)
     {
-        var player = session.Player;
+        var places = kind.Places();
         string verb = parameters.Length == 0 ? "" : parameters[0].ToLowerInvariant(), name = string.Join(" ", parameters.Skip(1)).Trim();
         if (verb is not ("here" or "remove") || name == "")
         {
-            player.SendMessage("/classtrainer here <name>, or /classtrainer remove <name>. The name is what players are told, such as a town's.\n"
-                + string.Join("\n", T.Places.Select(x => $"{x.Name}: {outcome.GetValueOrDefault(x.Name, "not yet, trainers come when someone first goes near")}")));
+            player.SendMessage($"/{kind.Command} here <name>, or /{kind.Command} remove <name>. The name is what players are told, such as a town's.\n"
+                + string.Join("\n", places.Select(x => $"{x.Name}: {kind.Outcome.GetValueOrDefault(x.Name, "not yet, it comes when someone first goes near")}")));
             return;
         }
-        bool known = T.Places.RemoveAll(x => x.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) > 0;
+        bool known = places.RemoveAll(x => x.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) > 0;
         if (verb == "remove")
         {
             Mod.Save();
-            player.SendMessage(known ? $"No trainer in {name} from the next start. /delete removes the one standing there." : $"There is no trainer called {name}.");
+            player.SendMessage(known ? $"No {kind.What} in {name} from the next start. /delete removes the one standing there." : $"There is no {kind.What} called {name}.");
             return;
         }
         var p = player.Location;
         var at = new TrainerPlace(name, p.Cell, p.PositionX, p.PositionY, p.PositionZ, p.RotationW, p.RotationZ);
-        T.Places.Add(at);
+        places.Add(at);
         Mod.Save();
-        player.SendMessage((Place(at) ? $"A trainer is here now, called {name} in the list." : "Saved, but the trainer didn't fit here just now.")
+        player.SendMessage((Place(kind, at) ? $"A {kind.What} is here now, called {name} in the list." : $"Saved, but the {kind.What} didn't fit here just now.")
             + (known ? " The old one stays until the next start; /delete removes it." : ""));
     }
 }

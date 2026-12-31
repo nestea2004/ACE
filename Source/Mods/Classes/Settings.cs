@@ -46,23 +46,31 @@ public sealed class TrainerSettings
 {
     public uint WeenieClassId { get; set; } = 900910;
     public string Name { get; set; } = "Class Trainer";
-    public List<TrainerPlace> Places { get; set; } = new()
+    /// <summary>In the hall behind the first door of Adventurer's Haven, looking at whoever comes in.</summary>
+    public List<TrainerPlace> Places { get; set; } = new() { new("Adventurer's Haven", 0x01AC0117, 33.5f, -18f, 0.005f, 0.7071f, 0.7071f) };
+
+    public uint PortalWeenieClassId { get; set; } = 900917;
+    /// <summary>Portals to Adventurer's Haven, which is a long and dangerous run otherwise. An empty list takes them all away.</summary>
+    public List<TrainerPlace> Portals { get; set; } = new()
     {
-        new("Holtburg", 0xA9B4002A, 128.5f, 31.5f, 94.01f, -0.091f, -0.996f), // beside Novedion the Gem Seller, by the inn
-        new("Shoushi", 0xDA55001D, 84f, 106f, 20.005f, 0.402f, 0.916f),
-        new("Yaraq", 0x7D64001A, 81.5f, 33.5f, 12.005f, 0.393f, -0.920f),
-        new("Sanamar", 0x33D9000C, 36f, 77.3f, 52.005f, 0.016f, -1f),
+        // At least 5 m from doors and townsfolk, so that nobody walks into one by accident.
+        new("Holtburg", 0xA9B4002A, 137f, 31.5f, 94f, 1f, 0f), // by the inn, 12 m east of Novedion the Gem Seller
+        new("Shoushi", 0xDA55001D, 84f, 114f, 20f, 1f, 0f),
+        new("Yaraq", 0x7D64001A, 82f, 42f, 12f, 1f, 0f),
+        new("Sanamar", 0x33D9000C, 40f, 77f, 52f, 1f, 0f),
     };
 
-    /// <summary>Places this mod once gave by default. A settings file that still has one gets today's in its stead; a place set by hand is left alone.</summary>
-    private static readonly TrainerPlace[] formerly = { new("Holtburg", 0xA9B4001F, 84f, 154f, 66.005f, 0.915f, -0.403f) };
+    /// <summary>
+    /// False in a settings file from when the trainers stood in the towns. Its places give way to today's, those set by hand too.
+    /// The file itself changes only when a command saves it, which writes true.
+    /// </summary>
+    public bool InHaven { get; set; }
 
-    public bool Renew()
+    public void Renew()
     {
-        bool changed = false;
-        for (int i = 0; i < Places.Count; i++)
-            if (formerly.Contains(Places[i]) && new TrainerSettings().Places.Find(x => x.Name == Places[i].Name) is { } now) { Places[i] = now; changed = true; }
-        return changed;
+        if (InHaven) return;
+        Places = new TrainerSettings().Places;
+        InHaven = true;
     }
 }
 

@@ -42,15 +42,19 @@ public sealed class Mod : IHarmonyMod
             if (File.Exists(SettingsPath))
             {
                 Settings = JsonSerializer.Deserialize<Settings>(File.ReadAllText(SettingsPath), json) ?? new();
-                if (Settings.Trainers.Renew()) Save();
+                Settings.Trainers.Renew();
             }
             else
+            {
+                Settings.Trainers.Renew();
                 Save();
+            }
         }
         catch (Exception ex)
         {
             // Leave the file for its owner to mend.
             Settings = new();
+            Settings.Trainers.Renew();
             ModManager.Log($"Classes: Settings.json can't be used, so the built-in settings are: {ex.Message}", ModManager.LogLevel.Error);
         }
     }

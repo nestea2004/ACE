@@ -367,14 +367,17 @@ string Load(ushort id, int refuse = 0)
     Stubs.RunQueue();
     return string.Join(" ", Stubs.Entered.Select(x => $"{x.Name} {x.Location.Cell:X8} {x.Location.PositionX:0.#} {x.Location.PositionY:0.#}"));
 }
-Check("a trainer comes with Holtburg, by the gem seller", "Class Trainer A9B4002A 128.5 31.5", Load(0xA9B4));
-Check("  with Shoushi", "Class Trainer DA55001D 84 106", Load(0xDA55)); Check("  Yaraq", "Class Trainer 7D64001A 81.5 33.5", Load(0x7D64)); Check("  Sanamar", "Class Trainer 33D9000C 36 77.3", Load(0x33D9)); Check("  nowhere else", "", Load(0xA9B5));
-Check("  next to a spot that's taken", "Class Trainer A9B4002A 130 31.5", Load(0xA9B4, 1));
-foreach (var at in Mod.Settings.Trainers.Places) Check($"  {at.Name}'s cell is right", at.Cell, new Position(at.Cell & 0xFFFF0000, at.X, at.Y, at.Z, 0, 0, at.RotationZ, at.W).Cell);
-var older = new TrainerSettings(); var today = older.Places[0]; older.Places[0] = new("Holtburg", 0xA9B4001F, 84f, 154f, 66.005f, 0.915f, -0.403f);
-Check("Holtburg's first spot in a settings file is renewed", true, older.Renew() && older.Places[0] == today); Check("  once", false, older.Renew());
-older.Places[0] = today with { X = 100 }; Check("  one set by hand stays", false, older.Renew());
-
+Check("a trainer comes with Adventurer's Haven", "Class Trainer 01AC0117 33.5 -18", Load(0x01AC));
+foreach (var (town, id, spot) in new[] { ("Holtburg", 0xA9B4, "A9B4002A 137 31.5"), ("Shoushi", 0xDA55, "DA55001D 84 114"), ("Yaraq", 0x7D64, "7D64001A 82 42"), ("Sanamar", 0x33D9, "33D9000C 40 77") })
+    Check($"  {town} has a portal there and no trainer", $"Adventurer's Haven {spot}", Load((ushort)id));
+Check("  nowhere else", "", Load(0xA9B5)); Check("  next to a spot that's taken", "Adventurer's Haven A9B4002A 138.5 31.5", Load(0xA9B4, 1));
+var gate = (Portal)Stubs.Entered[0]; Check("  the portal leads behind the Haven's entrance", "01AC010C 10.28 -19.9", $"{gate.Destination.Cell:X8} {gate.Destination.PositionX} {gate.Destination.PositionY}"); Check("  isn't saved", false, gate.IsDynamicThatShouldPersistToShard()); Check("  and takes any level", true, gate.MinLevel is null or 0);
+foreach (var at in Mod.Settings.Trainers.Portals) Check($"  {at.Name}'s cell is right", at.Cell, new Position(at.Cell & 0xFFFF0000, at.X, at.Y, at.Z, 0, 0, at.RotationZ, at.W).Cell);
+var older = System.Text.Json.JsonSerializer.Deserialize<TrainerSettings>("""{"Name":"Old Name","Places":[{"Name":"Holtburg","Cell":2847145002,"X":128.5,"Y":31.5,"Z":94.01},{"Name":"By hand","Cell":1,"X":1,"Y":1,"Z":1}]}""");
+older.Renew(); Check("a settings file from the towns moves to the Haven", "Adventurer's Haven", string.Join(",", older.Places.Select(x => x.Name))); Check("  and keeps the rest", "Old Name", older.Name);
+older.Places.Add(new("By hand", 1, 1, 1, 1, 1, 0)); older = System.Text.Json.JsonSerializer.Deserialize<TrainerSettings>(System.Text.Json.JsonSerializer.Serialize(older)); older.Renew(); Check("  a trainer placed after that stays", 2, older.Places.Count);
+Stubs.Said.Clear(); AccessTools.Method(typeof(LevelPatches), "Invite").Invoke(null, new object[] { Someone(5) });
+Check("level 5 is told where", "You can choose a class. /class list shows them, and /class choose <name> picks one from anywhere. Class Trainers are in Adventurer's Haven. Portals to Adventurer's Haven are in Holtburg, Shoushi, Yaraq, Sanamar.", Stubs.Said.LastOrDefault());
 
 Check("faults", 0, Stubs.Faults);
 direct.Dispose();

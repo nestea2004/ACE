@@ -229,8 +229,8 @@ public static class LevelPatches
     private static void Invite(Player player)
     {
         if (!Tiers.Offered.Any()) return;
-        string places = string.Join(", ", Mod.Settings.Trainers.Places.Select(x => x.Name));
+        string places = string.Join(", ", Mod.Settings.Trainers.Places.Select(x => x.Name)), portals = Npcs.PortalsTo();
         player.SendMessage($"You can choose a class. /class list shows them, and /class choose <name> picks one from anywhere."
-            + (places == "" ? "" : $" Class Trainers are in {places}."), ChatMessageType.Advancement);
+            + (places == "" ? "" : $" Class Trainers are in {places}." + (portals == "" ? "" : $" {portals}")), ChatMessageType.Advancement);
     }
 }
