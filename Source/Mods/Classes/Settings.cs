@@ -48,11 +48,22 @@ public sealed class TrainerSettings
     public string Name { get; set; } = "Class Trainer";
     public List<TrainerPlace> Places { get; set; } = new()
     {
-        new("Holtburg", 0xA9B4001F, 84f, 154f, 66.005f, 0.915f, -0.403f),
+        new("Holtburg", 0xA9B4002A, 128.5f, 31.5f, 94.01f, -0.091f, -0.996f), // beside Novedion the Gem Seller, by the inn
         new("Shoushi", 0xDA55001D, 84f, 106f, 20.005f, 0.402f, 0.916f),
         new("Yaraq", 0x7D64001A, 81.5f, 33.5f, 12.005f, 0.393f, -0.920f),
         new("Sanamar", 0x33D9000C, 36f, 77.3f, 52.005f, 0.016f, -1f),
     };
+
+    /// <summary>Places this mod once gave by default. A settings file that still has one gets today's in its stead; a place set by hand is left alone.</summary>
+    private static readonly TrainerPlace[] formerly = { new("Holtburg", 0xA9B4001F, 84f, 154f, 66.005f, 0.915f, -0.403f) };
+
+    public bool Renew()
+    {
+        bool changed = false;
+        for (int i = 0; i < Places.Count; i++)
+            if (formerly.Contains(Places[i]) && new TrainerSettings().Places.Find(x => x.Name == Places[i].Name) is { } now) { Places[i] = now; changed = true; }
+        return changed;
+    }
 }
 
 public sealed record TrainerPlace(string Name, uint Cell, float X, float Y, float Z, float W, float RotationZ);

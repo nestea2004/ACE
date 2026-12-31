@@ -355,7 +355,26 @@ hunter.AddLuminance(1000, XpType.Kill); Check("50% more luminance", 1500, hunter
 hunter.AddLuminance(1000, XpType.Admin); Check("  not on what the bank hands back", 2500, hunter.AvailableLuminance);
 foreach (var c in Tiers.All) Console.WriteLine($"     {Class(Is(c.Id, 20), "info")}\n     {Class(Is(c.Id, 7), "")}");
 
-//MORE
+// Trainers come with their landblock. The landblock's own things and the entering are stood in for.
+Stub(AccessTools.Method(typeof(Landblock), "CreateWorldObjects"), nameof(Stubs.Skip)); Stub(AccessTools.Method(typeof(Landblock), "EnqueueAction"), nameof(Stubs.Later)); Stub(AccessTools.Method(typeof(WorldObject), "EnterWorld"), nameof(Stubs.Enter));
+foreach (uint worn in new uint[] { 134, 127, 132 }) DatabaseManager.World.weenieCache[worn] = null;
+string Load(ushort id, int refuse = 0)
+{
+    Stubs.RunQueue(); Stubs.Entered.Clear(); Stubs.Refuse = refuse;
+    var block = (Landblock)RuntimeHelpers.GetUninitializedObject(typeof(Landblock));
+    AccessTools.Field(typeof(Landblock), "<Id>k__BackingField").SetValue(block, new LandblockId((uint)id << 16 | 0xFFFF));
+    AccessTools.Method(typeof(Landblock), "CreateWorldObjects").Invoke(block, null);
+    Stubs.RunQueue();
+    return string.Join(" ", Stubs.Entered.Select(x => $"{x.Name} {x.Location.Cell:X8} {x.Location.PositionX:0.#} {x.Location.PositionY:0.#}"));
+}
+Check("a trainer comes with Holtburg, by the gem seller", "Class Trainer A9B4002A 128.5 31.5", Load(0xA9B4));
+Check("  with Shoushi", "Class Trainer DA55001D 84 106", Load(0xDA55)); Check("  Yaraq", "Class Trainer 7D64001A 81.5 33.5", Load(0x7D64)); Check("  Sanamar", "Class Trainer 33D9000C 36 77.3", Load(0x33D9)); Check("  nowhere else", "", Load(0xA9B5));
+Check("  next to a spot that's taken", "Class Trainer A9B4002A 130 31.5", Load(0xA9B4, 1));
+foreach (var at in Mod.Settings.Trainers.Places) Check($"  {at.Name}'s cell is right", at.Cell, new Position(at.Cell & 0xFFFF0000, at.X, at.Y, at.Z, 0, 0, at.RotationZ, at.W).Cell);
+var older = new TrainerSettings(); var today = older.Places[0]; older.Places[0] = new("Holtburg", 0xA9B4001F, 84f, 154f, 66.005f, 0.915f, -0.403f);
+Check("Holtburg's first spot in a settings file is renewed", true, older.Renew() && older.Places[0] == today); Check("  once", false, older.Renew());
+older.Places[0] = today with { X = 100 }; Check("  one set by hand stays", false, older.Renew());
+
 
 Check("faults", 0, Stubs.Faults);
 direct.Dispose();
@@ -371,7 +390,7 @@ static class Stubs
     public static Player Who;
     public static bool Answering(ref Player __result) { __result = Who; return false; }
     public static int Faults;
-    public static bool Fault(string message) { Console.WriteLine($"WRONG fault: {message}"); Faults++; return false; }
+    public static bool Fault(string message, ModManager.LogLevel level) { if (level == ModManager.LogLevel.Info) return false; Console.WriteLine($"WRONG fault: {message}"); Faults++; return false; }
     public static bool Skip() => false;
     public static bool NoError(ref List<WeenieErrorWithString> __result) { __result = null; return false; }
     public static bool Default(bool fallback, ref Property<bool> __result) { __result = new Property<bool>(fallback, ""); return false; }
@@ -395,6 +414,9 @@ static class Stubs
         return false;
     }
     private static readonly Queue<IAction> queue = new();
+    public static int Refuse;
+    public static readonly List<WorldObject> Entered = new();
+    public static bool Enter(WorldObject __instance, ref bool __result) { __result = Refuse-- <= 0; if (__result) Entered.Add(__instance); return false; }
     public static bool Later(IAction action) { queue.Enqueue(action); return false; }
     public static void RunQueue() { while (queue.TryDequeue(out var next)) next.Act(); }
     public static bool Appear(Fae __instance, ref bool __result) { __instance.Location = new Position(__instance.P_PetOwner.Location); __result = true; return false; }

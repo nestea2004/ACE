@@ -40,7 +40,10 @@ public sealed class Mod : IHarmonyMod
         try
         {
             if (File.Exists(SettingsPath))
+            {
                 Settings = JsonSerializer.Deserialize<Settings>(File.ReadAllText(SettingsPath), json) ?? new();
+                if (Settings.Trainers.Renew()) Save();
+            }
             else
                 Save();
         }

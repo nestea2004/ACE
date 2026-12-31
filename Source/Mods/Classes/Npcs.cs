@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 namespace Classes;
 
 /// <summary>Creatures this mod adds. They exist only in memory: nothing goes in the world or shard database.</summary>
@@ -129,12 +131,42 @@ public static class Npcs
             __instance.EnqueueAction(new ActionEventDelegate(() => Mod.Safely("trainer", () => Place(place))));
     });
 
+    /// <summary>How each place turned out since the start, for /classtrainer.</summary>
+    private static readonly ConcurrentDictionary<string, string> outcome = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The spot itself, then around it: something may already stand there.</summary>
+    public static IEnumerable<Position> Spots(TrainerPlace at)
+    {
+        yield return new Position(at.Cell, at.X, at.Y, at.Z, 0, 0, at.RotationZ, at.W);
+        if ((at.Cell & 0xFFFF) >= 0x100) yield break; // indoors: next to it may be a wall or another room
+        foreach (float far in new[] { 1.5f, 3f })
+            for (int i = 0; i < 8; i++)
+            {
+                float x = at.X + far * MathF.Cos(i * MathF.PI / 4), y = at.Y + far * MathF.Sin(i * MathF.PI / 4);
+                if (x is > 0 and < 192 && y is > 0 and < 192) yield return new Position(at.Cell & 0xFFFF0000, x, y, at.Z, 0, 0, at.RotationZ, at.W);
+            }
+    }
+
     private static bool Place(TrainerPlace at)
     {
-        if (WorldObjectFactory.CreateNewWorldObject(T.WeenieClassId) is not { } trainer) return false;
-        trainer.Location = new Position(at.Cell, at.X, at.Y, at.Z, 0, 0, at.RotationZ, at.W);
-        if (trainer.EnterWorld()) return true;
-        trainer.Destroy();
+        foreach (var spot in Spots(at))
+        {
+            if (WorldObjectFactory.CreateNewWorldObject(T.WeenieClassId) is not { } trainer)
+            {
+                outcome[at.Name] = "couldn't be made";
+                ModManager.Log($"Classes: the trainer for {at.Name} couldn't be made", ModManager.LogLevel.Error);
+                return false;
+            }
+            trainer.Location = spot;
+            if (trainer.EnterWorld())
+            {
+                outcome[at.Name] = $"came at {spot.ToLOCString()}";
+                ModManager.Log($"Classes: trainer in {at.Name} at {spot.ToLOCString()}");
+                return true;
+            }
+            trainer.Destroy();
+        }
+        outcome[at.Name] = "didn't fit";
         ModManager.Log($"Classes: the trainer doesn't fit at {at.Name}. Stand somewhere better and use /classtrainer here {at.Name}", ModManager.LogLevel.Warn);
         return false;
     }
@@ -146,8 +178,8 @@ public static class Npcs
         string verb = parameters.Length == 0 ? "" : parameters[0].ToLowerInvariant(), name = string.Join(" ", parameters.Skip(1)).Trim();
         if (verb is not ("here" or "remove") || name == "")
         {
-            player.SendMessage("/classtrainer here <name>, or /classtrainer remove <name>. The name is what players are told, such as a town's.\nNow: "
-                + string.Join(", ", T.Places.Select(x => x.Name)));
+            player.SendMessage("/classtrainer here <name>, or /classtrainer remove <name>. The name is what players are told, such as a town's.\n"
+                + string.Join("\n", T.Places.Select(x => $"{x.Name}: {outcome.GetValueOrDefault(x.Name, "not yet, trainers come when someone first goes near")}")));
             return;
         }
         bool known = T.Places.RemoveAll(x => x.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) > 0;
