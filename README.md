@@ -35,7 +35,8 @@ Related projects:
 ### Character classes
 
 `/class list` shows the classes and `/class choose <name>` takes one, from anywhere.
-Class Trainers in Holtburg, Shoushi, Yaraq and Sanamar list them too, and sell the next tier.
+The Class Trainer in Adventurer's Haven lists them too, and sells the next tier. Portals to the
+Haven stand in Holtburg, Shoushi, Yaraq and Sanamar.
 
 | Class | What it does | At tier 1 | At tier 20 |
 | --- | --- | --- | --- |
@@ -111,8 +112,8 @@ These come from the separate [NinthCircle](https://github.com/nestea2004/NinthCi
   buffs instead of replacing them. Two Fellowship casters don't add to each other: the highest
   level counts.
 
-The Professor of Fellowship Magic, in Arwic and Holtburg, sells them a level at a time. Banked
-pyreals count.
+The Professor of Fellowship Magic, in Adventurer's Haven, sells them a level at a time. Banked
+pyreals count. The Archmage, who teaches the level 9 spells, stands beside her.
 
 | Level | Attributes and skills | Less damage taken | Armor | Faster recovery | Price in pyreals |
 | --- | --- | --- | --- | --- | --- |
@@ -172,7 +173,7 @@ Prices, tiers, class numbers, trainer spots and banked items are all set there, 
 be turned off.
 
 Admins can try any class with `/classset <class> [tier]` and place a trainer with
-`/classtrainer here <name>`.
+`/classtrainer here <name>`. `/havenportal` does the same for portals to Adventurer's Haven.
 
 ### What has been tested
 
