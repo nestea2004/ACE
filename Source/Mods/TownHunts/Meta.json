@@ -1,0 +1,9 @@
+{
+  "Name": "TownHunts",
+  "Author": "nestea2004",
+  "Description": "Kill quests in the towns for levels 5 to 50: /hunt.",
+  "Version": "1.0",
+  "Enabled": true,
+  "HotReload": false,
+  "RegisterCommands": true
+}

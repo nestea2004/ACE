@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Nullable>disable</Nullable>
+    <!-- Reference assemblies leave out the private members that the publicizer opens. -->
+    <CompileUsingReferenceAssemblies>false</CompileUsingReferenceAssemblies>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Krafs.Publicizer" Version="2.2.1" PrivateAssets="all" />
+    <Publicize Include="ACE.Server;ACE.Database" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(ServerBin)' != ''">
+    <Reference Include="ACE.Database" HintPath="$(ServerBin)/ACE.Database.dll" />
+    <Reference Include="ACE.Physics" HintPath="$(ServerBin)/ACE.Physics.dll" Condition="Exists('$(ServerBin)/ACE.Physics.dll')" />
+    <Reference Include="ACE.Networking" HintPath="$(ServerBin)/ACE.Networking.dll" Condition="Exists('$(ServerBin)/ACE.Networking.dll')" />
+    <Reference Include="Microsoft.EntityFrameworkCore" HintPath="$(ServerBin)/Microsoft.EntityFrameworkCore.dll" />
+  </ItemGroup>
+  <!-- -p:ModsPath=/path/to/mods puts a ready TownHunts folder there; otherwise it is beside the build output. -->
+  <Target Name="StageMod" AfterTargets="Build">
+    <PropertyGroup>
+      <ModFolder Condition="'$(ModsPath)' != ''">$(ModsPath)/TownHunts</ModFolder>
+      <ModFolder Condition="'$(ModsPath)' == ''">$(TargetDir)TownHunts</ModFolder>
+    </PropertyGroup>
+    <Copy SourceFiles="$(TargetPath);$(MSBuildProjectDirectory)/Meta.json" DestinationFolder="$(ModFolder)" />
+    <Message Importance="high" Text="TownHunts is in $(ModFolder)" />
+  </Target>
+</Project>

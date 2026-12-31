@@ -127,6 +127,15 @@ Protection works on what gets past the normal protection. Level 9 also brings fe
 heals, weapon masteries and a cleanse of negative enchantments.
 Levels 4 to 8 work in every client.
 
+### Town hunts
+
+A hunter in each of 18 towns gives a repeatable kill quest, for levels 5 to 50. They pay 50,000 to
+250,000 pyreals and a good share of a level. The first time, each also gives a piece of enchanted
+Amuli, Celdon or Koujia armor, and the first level 5 hunt gives a weapon of your choice with a Rend
+and Biting Strike. `/hunt` shows what you can take.
+
+[The whole list](Source/Mods/TownHunts/README.md)
+
 ### Allegiance XP past 4.29 billion
 
 The allegiance panel's message has room for 32 bits, so the XP a character has passed up
@@ -147,17 +156,18 @@ for an offline patron at the 32-bit limit. Turn it off to lift that.
 
 ### Installing the mods
 
-Classes, Bank and FellowshipCommands are separate mods, so take only the ones you want. They need
+Classes, Bank, FellowshipCommands and TownHunts are separate mods, so take only the ones you want. They need
 the .NET 10 SDK. Stop the server, then from the repository's root:
 
 ```
 dotnet build Source/Mods/Classes/Classes.csproj -c Release -p:ServerBin=<server folder> -p:ModsPath=<mods folder>
 dotnet build Source/Mods/Bank/Bank.csproj -c Release -p:ServerBin=<server folder> -p:ModsPath=<mods folder>
 dotnet build Source/Mods/FellowshipCommands/FellowshipCommands.csproj -c Release -p:ServerBin=<server folder> -p:ModsPath=<mods folder>
+dotnet build Source/Mods/TownHunts/TownHunts.csproj -c Release -p:ServerBin=<server folder> -p:ModsPath=<mods folder>
 ```
 
 `<server folder>` holds the built `ACE.Server.dll`, and `<mods folder>` is `ModsDirectory` in the
-server's `Config.js`. Classes and Bank write a `Settings.json` beside themselves on their first start.
+server's `Config.js`. Classes, Bank and TownHunts write a `Settings.json` beside themselves on their first start.
 Prices, tiers, class numbers, trainer spots and banked items are all set there, and any class can
 be turned off.
 
@@ -173,7 +183,7 @@ In live play:
   a low-level Warlock's Fae, vassal totals past 4.29 billion in Virindi, casting a level 9 spell,
   and a Fellowship buff adding to normal ones.
 - **Little or no live play yet:** the other seven classes, the higher tiers, the Class Trainers, the
-  other Fellowship spells and the spots where their trainers stand, and the bank's withdrawals, keys, MMD conversion and peas.
+  other Fellowship spells and the spots where their trainers stand, and the bank's withdrawals, keys, MMD conversion and peas. The town hunts have run on a test server, not with a real client.
 
 Back up your databases before you add the mods, and expect the numbers to change.
 
