@@ -10,7 +10,7 @@ public sealed class WarlockSettings
     public float[] Damage { get; set; } = { 0.2f, 0.25f, 0.3f, 0.35f, 0.4f };
 
     // The Fae.
-    /// <summary>The Fae come by themselves when a fight starts. Off: only for a drain or /class summon.</summary>
+    /// <summary>The Fae are always there, fight or no fight. Off: only for a drain or /class summon.</summary>
     public bool ComeByThemselves { get; set; } = true;
     public int SecondFaeAtTier { get; set; } = 15;
     public int QueenAtTier { get; set; } = 20;
@@ -434,7 +434,7 @@ public sealed class Companions
     }
 
     /// <summary>For the player: when the Fae come.</summary>
-    public static string When => W.ComeByThemselves ? "They come when you fight. /class dismiss sends them away until /class summon." : "Cast a drain, or use /class summon.";
+    public static string When => W.ComeByThemselves ? "They stay with you by themselves. /class dismiss sends them away until /class summon." : "Cast a drain, or use /class summon.";
 
     private static string List(int tier) => "/class fae <name>" + (Room(tier) > 1 ? " [second name]" : "") + @"
 Leech: drains health and passes part of it to you.
@@ -471,8 +471,8 @@ Gloom: nether bolts, arcs and curses." + $"\nQueen: all of these but the Warden'
     private bool Missing(Player player, int tier) => !sentAway && Time.GetUnixTime() >= nextSummon
         && Chosen(player, tier).Except(Out().Where(x => Splash.SameGroup(x, player) && x.Location.DistanceTo(player.Location) <= 60).Select(x => x.Kind)).Any();
 
-    /// <summary>The player is in a fight: whichever Fae isn't here comes, once the blow being worked out is over.</summary>
-    public static void Fighting(Player player, bool drain = false)
+    /// <summary>Whichever Fae isn't here comes, once what is being worked out now is over. Without a word, unless for a drain.</summary>
+    public static void Gather(Player player, bool drain = false)
     {
         if (!(drain || W.ComeByThemselves) || !Tiers.Is(player, ClassId.Warlock, out int tier)) return;
         var with = Of(player);
@@ -484,7 +484,8 @@ Gloom: nether bolts, arcs and curses." + $"\nQueen: all of these but the Warden'
             Mod.Safely("Fae coming", () =>
             {
                 if (player.IsDead || player.Teleporting || player.CurrentLandblock is null || player.IsLoggingOut || !Tiers.Is(player, ClassId.Warlock, out int now) || !with.Missing(player, now)) return;
-                player.SendMessage(with.Summon(player), ChatMessageType.Magic);
+                string news = with.Summon(player);
+                if (drain) player.SendMessage(news, ChatMessageType.Magic);
             });
         }));
     }
@@ -556,12 +557,16 @@ public static class FaePatches
     [HarmonyPrefix, HarmonyPatch(typeof(CombatPet), nameof(CombatPet.PetCheckMonsters))]
     private static bool Wake(CombatPet __instance) => __instance is not Fae;
 
+    // Every five seconds or so, from login on.
+    [HarmonyPostfix, HarmonyPatch(typeof(Player), nameof(Player.Heartbeat))]
+    private static void Beat(Player __instance) => Mod.Safely("Fae staying", () => Companions.Gather(__instance));
+
     [HarmonyPostfix, HarmonyPatch(typeof(Player), nameof(Player.OnAttackMonster))]
     private static void Attacked(Player __instance, Creature monster) => Mod.Safely("target", () =>
     {
         if (monster is null) return;
         Companions.Of(__instance).Target = monster;
-        Companions.Fighting(__instance);
+        Companions.Gather(__instance);
     });
 
     [HarmonyPrefix, HarmonyPatch(typeof(WorldObject), "HandleCastSpell_Transfer")]
@@ -577,6 +582,6 @@ public static class FaePatches
         with.Target = targetCreature;
         foreach (var monster in Splash.Nearby(player, targetCreature, w.Range, Tiers.Step(w.Extra, tier)))
             if (!player.TryResistSpell(monster, spell)) Fae.Drain(player, monster, spell, Tiers.Climb(w.Damage, tier));
-        Companions.Fighting(player, true);
+        Companions.Gather(player, true);
     });
 }

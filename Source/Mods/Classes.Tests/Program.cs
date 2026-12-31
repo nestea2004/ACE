@@ -281,11 +281,15 @@ Tiers.SetTest(w, 1);
 var with = Companions.Of(w);
 string Here() => string.Join(",", with.Out().Select(x => x.Kind));
 void Fight(bool cooled = true) { if (cooled) with.nextSummon = 0; w.OnAttackMonster(held); w.OnAttackMonster(held); Stubs.RunQueue(); }
-Class(w, "fae leech"); Fight(); Check("attacking brings the Fae, once", "Leech", Here());
+Stub(AccessTools.Method(typeof(Player), "Heartbeat"), nameof(Stubs.Skip));
+Class(w, "fae leech"); w.Teleporting = true; w.Heartbeat(0); Stubs.RunQueue(); Check("not while entering the world", "", Here());
+w.Teleporting = false; Stubs.Said.Clear(); w.Heartbeat(0); Stubs.RunQueue(); Check("no fight, no command: the Fae comes", "Leech", Here()); Check("  quietly", 0, Stubs.Said.Count);
+with.Out()[0].Health.Current = 0; with.nextSummon = 0; w.Heartbeat(0); Stubs.RunQueue(); Check("  and again after dying", "Leech", Here());
+with.Out()[0].Health.Current = 0; Fight(); Check("attacking brings the Fae, once", "Leech", Here());
 with.Out()[0].Health.Current = 0; Fight(false); Check("  dead, it waits out the cooldown", "", Here());
 Fight(); Check("  then comes back", "Leech", Here());
 w.Location = new Position(0xA9B40001, 110, 10, 10, 0, 0, 0, 1); Fight(); Check("  one left 100 m behind is replaced", "Leech", Here()); Check("  beside its owner", true, with.Out()[0].Location.DistanceTo(w.Location) < 5);
-Class(w, "dismiss"); Stubs.RunQueue(); Fight(); Check("dismissed, it stays away", "", Here());
+Class(w, "dismiss"); Stubs.RunQueue(); Fight(); w.Heartbeat(0); Stubs.RunQueue(); Check("dismissed, it stays away", "", Here());
 with.nextSummon = 0; Class(w, "summon"); Check("  until summoned", "Leech", Here());
 with.Out()[0].Health.Current = 0; Fight(); Check("  and comes by itself again", "Leech", Here());
 with.Out()[0].Health.Current = 0; with.nextSummon = 0; DamageEvent.CalculateDamage(Monster(), w, null); Stubs.RunQueue(); Check("being attacked brings it too", "Leech", Here());

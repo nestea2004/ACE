@@ -31,7 +31,7 @@ public static class Damage
         if (defender is Player struck)
         {
             Guardian.Hold(struck, attacker);
-            Companions.Fighting(struck);
+            Companions.Gather(struck);
         }
     });
 
@@ -97,7 +97,7 @@ public static class Damage
         {
             if (__instance.ProjectileSource is not Creature caster || caster is Player or Pet) return;
             Guardian.Hold((Player)target, caster);
-            Companions.Fighting((Player)target);
+            Companions.Gather((Player)target);
             return;
         }
         if (__instance.ProjectileSource is Fae fae)
