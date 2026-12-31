@@ -23,6 +23,7 @@ using ACE.Server.WorldObjects.Entity;
 using ACE.Server.WorldObjects.Managers;
 using Classes;
 using HarmonyLib;
+using Position = ACE.Entity.Position;
 using Spell = ACE.Server.Entity.Spell;
 using Property = ACE.Entity.Enum.Properties.PropertyInt;
 
@@ -236,13 +237,14 @@ Stub(AccessTools.Method(typeof(WorldObject), "IsVisibleTarget"), nameof(Stubs.Ye
 Stub(AccessTools.Method(typeof(EnchantmentManager), "GetEnchantments", [typeof(SpellCategory)]), nameof(Stubs.NoEnchantments));
 Stub(AccessTools.Method(typeof(CreatureSkill), "get_Current"), nameof(Stubs.SkillOf));
 var w = Is(ClassId.Warlock, 1);
-Check("tier 1 calls", "Leech", string.Join(",", Companions.Chosen(w, 1)));
+Check("tier 1 calls", "Ember", string.Join(",", Companions.Chosen(w, 1)));
+Check("  and a second from tier 15", "Ember,Leech", string.Join(",", Companions.Chosen(w, 15)));
 Class(w, "fae ember"); Check("chose", "Ember", string.Join(",", Companions.Chosen(w, 1)));
 Check("one at a time", "One Fae until tier 15, then two.", Class(w, "fae ember hex"));
 Check("no queen yet", "The Fae Queen answers at tier 20.", Class(w, "fae queen"));
 Check("tier 15 calls a second", "Ember,Leech", string.Join(",", Companions.Chosen(w, 15)));
 Tiers.SetTest(w, 20); Class(w, "fae queen gloom"); Check("tier 20", "Queen,Gloom", string.Join(",", Companions.Chosen(w, 20)));
-Check("  back at tier 15 the queen waits", "Gloom,Leech", string.Join(",", Companions.Chosen(w, 15)));
+Check("  back at tier 15 the queen waits", "Gloom,Ember", string.Join(",", Companions.Chosen(w, 15)));
 Check("others have none", "Only Warlocks have Fae.", Class(Is(ClassId.Elementalist, 20), "summon"));
 Check("spell levels", "1 2 3 4 5 6 7 8", string.Join(" ", new[] { 10, 80, 130, 180, 230, 280, 380, 420 }.Select(Fae.LevelFor)));
 foreach (var kind in Enum.GetValues<FaeKind>().Where(x => x != FaeKind.None))
@@ -266,8 +268,31 @@ var held = Monster(); held.IsAwake = true; held.AttackTarget = w; held.Tolerance
 Hold.Take(held, ember, 10); Check("held at once", true, held.AttackTarget == ember);
 Check("  and counted", true, Hold.IsHeld(held));
 
-// Weapons. A hit always does 100 here.
 Stub(AccessTools.Method(typeof(DamageEvent), "CalculateDamage"), nameof(Stubs.Weigh));
+// Coming by themselves. Appearing in the world and the player's queue are stood in for.
+Stub(AccessTools.Method(typeof(Fae), "Appear"), nameof(Stubs.Appear));
+Stub(AccessTools.Method(typeof(Player), "EnqueueAction"), nameof(Stubs.Later));
+Stub(AccessTools.Method(typeof(WorldObject), "EnqueueAction"), nameof(Stubs.Later));
+Stub(AccessTools.Method(typeof(WorldObject), "Destroy"), nameof(Stubs.Destroyed));
+AccessTools.Property(typeof(WorldObject), "CurrentLandblock").SetValue(w, RuntimeHelpers.GetUninitializedObject(typeof(Landblock)));
+w.Location = new Position(0xA9B40001, 10, 10, 10, 0, 0, 0, 1); w.Biota.PropertiesAttribute2nd = new Dictionary<PropertyAttribute2nd, PropertiesAttribute2nd>();
+w.Vitals[PropertyAttribute2nd.MaxHealth] = new CreatureVital(w, PropertyAttribute2nd.MaxHealth); w.Vitals[PropertyAttribute2nd.MaxHealth].Current = 50;
+Tiers.SetTest(w, 1);
+var with = Companions.Of(w);
+string Here() => string.Join(",", with.Out().Select(x => x.Kind));
+void Fight(bool cooled = true) { if (cooled) with.nextSummon = 0; w.OnAttackMonster(held); w.OnAttackMonster(held); Stubs.RunQueue(); }
+Class(w, "fae leech"); Fight(); Check("attacking brings the Fae, once", "Leech", Here());
+with.Out()[0].Health.Current = 0; Fight(false); Check("  dead, it waits out the cooldown", "", Here());
+Fight(); Check("  then comes back", "Leech", Here());
+w.Location = new Position(0xA9B40001, 110, 10, 10, 0, 0, 0, 1); Fight(); Check("  one left 100 m behind is replaced", "Leech", Here()); Check("  beside its owner", true, with.Out()[0].Location.DistanceTo(w.Location) < 5);
+Class(w, "dismiss"); Stubs.RunQueue(); Fight(); Check("dismissed, it stays away", "", Here());
+with.nextSummon = 0; Class(w, "summon"); Check("  until summoned", "Leech", Here());
+with.Out()[0].Health.Current = 0; Fight(); Check("  and comes by itself again", "Leech", Here());
+with.Out()[0].Health.Current = 0; with.nextSummon = 0; DamageEvent.CalculateDamage(Monster(), w, null); Stubs.RunQueue(); Check("being attacked brings it too", "Leech", Here());
+Mod.Settings.Warlock.ComeByThemselves = false; with.Out()[0].Health.Current = 0; Fight(); Check("switched off, it waits to be called", "", Here()); Mod.Settings.Warlock.ComeByThemselves = true;
+var other = Is(ClassId.Ranger, 20); other.OnAttackMonster(held); Stubs.RunQueue(); Check("other classes get none", 0, Companions.Of(other).Out().Count);
+
+// Weapons. A hit always does 100 here.
 Stub(AccessTools.Method(typeof(Player), "DamageTarget"), nameof(Stubs.Strike));
 Stub(AccessTools.Method(typeof(Creature), "GetAnimSpeed"), nameof(Stubs.Speed));
 Stub(AccessTools.Method(typeof(Creature), "GetEquippedMeleeWeapon"), nameof(Stubs.Wielded));
@@ -351,6 +376,11 @@ static class Stubs
         AccessTools.Property(typeof(ACE.DatLoader.Entity.SpellBase), "MetaSpellId").SetValue(__instance._spellBase, spellID);
         return false;
     }
+    private static readonly Queue<IAction> queue = new();
+    public static bool Later(IAction action) { queue.Enqueue(action); return false; }
+    public static void RunQueue() { while (queue.TryDequeue(out var next)) next.Act(); }
+    public static bool Appear(Fae __instance, ref bool __result) { __instance.Location = new Position(__instance.P_PetOwner.Location); __result = true; return false; }
+    public static bool Destroyed(WorldObject __instance) { AccessTools.Property(typeof(WorldObject), "IsDestroyed").SetValue(__instance, true); return false; }
     public static bool Critical;
     public static DamageEvent Last;
     public static float Heals, BaseSpeed = 1;

@@ -23,8 +23,8 @@ public static class Commands
             case "choose" or "switch": Choose(player, rest); break;
             case "buy" or "up": Buy(player); break;
             case "fae": player.SendMessage(Companions.Choose(player, rest)); break;
-            case "summon" or "call": player.SendMessage(Companions.Of(player).Summon(player), ChatMessageType.Magic); break;
-            case "dismiss": player.SendMessage(Companions.Of(player).DismissAll() > 0 ? "Your Fae leave." : "You have no Fae with you."); break;
+            case "summon" or "call": player.SendMessage(Companions.Of(player).SummonAsked(player), ChatMessageType.Magic); break;
+            case "dismiss": player.SendMessage(!Tiers.Is(player, ClassId.Warlock, out _) ? "Only Warlocks have Fae." : (Companions.Of(player).SendAway() > 0 ? "Your Fae leave" : "Your Fae stay away") + " until you use /class summon."); break;
             default: player.SendMessage(Usage); break;
         }
     }
@@ -46,7 +46,7 @@ public static class Commands
     }
 
     private static string Extra(Player player) => !Tiers.Is(player, ClassId.Warlock, out int tier) ? ""
-        : $"\nCast a drain, or use /class summon, to call: {string.Join(" and ", Companions.Chosen(player, tier))}. /class fae picks others.";
+        : $"\nYour Fae: {string.Join(" and ", Companions.Chosen(player, tier))}. {Companions.When} /class fae picks others.";
 
     private static string Gains(ClassInfo info, int tier) =>
         (info.Skills.Length > 0 && Tiers.BonusAt(tier) > 0 ? $"+{Tiers.BonusAt(tier)} {string.Join(" and ", info.Skills.Select(x => x.ToSentence()))}; " : "") + info.Signature(tier);

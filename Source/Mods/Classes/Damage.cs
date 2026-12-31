@@ -28,7 +28,11 @@ public static class Damage
             return;
         }
         if (__result.HasDamage) __result.Damage *= TakenMod(defender);
-        if (defender is Player guardian) Guardian.Hold(guardian, attacker);
+        if (defender is Player struck)
+        {
+            Guardian.Hold(struck, attacker);
+            Companions.Fighting(struck);
+        }
     });
 
     /// <summary>What a monster's hit is multiplied by because of who it lands on.</summary>
@@ -91,7 +95,9 @@ public static class Damage
     {
         if (target is Player)
         {
-            if (__instance.ProjectileSource is Creature caster and not (Player or Pet)) Guardian.Hold((Player)target, caster);
+            if (__instance.ProjectileSource is not Creature caster || caster is Player or Pet) return;
+            Guardian.Hold((Player)target, caster);
+            Companions.Fighting((Player)target);
             return;
         }
         if (__instance.ProjectileSource is Fae fae)
